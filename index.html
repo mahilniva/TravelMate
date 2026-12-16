@@ -1,0 +1,111 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline Tourist Guide</title>
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Leaflet Map Styling -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+
+
+    <header>
+        <h1>🌍 TravelMate</h1>
+        <p>Your travel companion, even offline.</p>
+    </header>
+
+    <main>
+        <section class="welcome">
+            <h2>Explore the World</h2>
+            <p>Discover places, plan trips and travel smarter.</p>
+            <input type="text" id="searchInput"
+                placeholder="Search for a destination...">
+        </section>
+
+        <section class="destinations">
+            <h2>Popular Destinations</h2>
+            <div id="destinationList" class="destination-grid"></div>
+        </section>
+
+        <section id="details" class="details">
+            <h2>Destination Details</h2>
+            <p>Select a destination to see its details.</p>
+        </section>
+
+<section class="map-section">
+    <h2>🗺️ Explore Tourist Locations</h2>
+    <p>Discover tourist places on the interactive map.</p>
+<section class="attractions-section">
+    <h2>🏛️ Nearby Tourist Attractions</h2>
+    <div id="attractionsList">
+        <p>Search a destination to discover nearby attractions.</p>
+    </div>
+</section>
+<div class="location-search">
+    <input
+        type="text"
+        id="locationSearch"
+        placeholder="Search any place in the world..."
+    >
+
+    <button id="locationSearchBtn">
+        Search Location
+    </button>
+</div>
+
+    <div id="travelMap"></div>
+</section>
+
+    </main>
+
+    
+<section class="currency-section">
+    <h2>💱 Offline Currency Converter</h2>
+    <p>Convert currencies even without internet!</p>
+
+    <div class="converter-box">
+        <label>Amount</label>
+        <input type="number" id="amount" placeholder="Enter amount" value="1">
+
+        <label>From</label>
+        <select id="fromCurrency">
+            <option value="INR">INR - Indian Rupee</option>
+            <option value="USD">USD - US Dollar</option>
+            <option value="EUR">EUR - Euro</option>
+            <option value="GBP">GBP - British Pound</option>
+            <option value="JPY">JPY - Japanese Yen</option>
+        </select>
+
+        <label>To</label>
+        <select id="toCurrency">
+            <option value="USD">USD - US Dollar</option>
+            <option value="INR">INR - Indian Rupee</option>
+            <option value="EUR">EUR - Euro</option>
+            <option value="GBP">GBP - British Pound</option>
+            <option value="JPY">JPY - Japanese Yen</option>
+        </select>
+
+        <button id="convertBtn">Convert Currency</button>
+
+        <h3 id="conversionResult">Your result will appear here</h3>
+        <p id="rateStatus">Exchange rate status will appear here.</p>
+    </div>
+</section>
+<footer>
+        <p>TravelMate © 2026 | Explore without limits</p>
+    </footer>
+
+    
+<script src="database.js"></script>
+
+<!-- Leaflet Map Library -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script src="app.js"></script>
+
+</body>
+</html>
