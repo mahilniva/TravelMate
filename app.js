@@ -362,20 +362,28 @@ async function loadNearbyAttractions(latitude, longitude) {
 
     attractionsList.textContent = "Finding nearby attractions...";
 
-    const query = `
-        [out:json][timeout:25];
-        (
-            nwr(around:5000,${latitude},${longitude})
-                ["name"]["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park"];
+    
+const query = `
+    [out:json][timeout:25];
+    (
+        nwr(around:5000,${latitude},${longitude})
+            ["name"]["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork|botanical_garden"];
 
-            nwr(around:5000,${latitude},${longitude})
-                ["name"]["historic"~"monument|castle|archaeological_site"];
+        nwr(around:5000,${latitude},${longitude})
+            ["name"]["historic"~"monument|memorial|castle|archaeological_site|ruins|fort|palace|manor|city_gate|battlefield|wayside_shrine"];
 
-            nwr(around:5000,${latitude},${longitude})
-                ["name"]["leisure"="park"];
-        );
-        out center tags;
-    `;
+        nwr(around:5000,${latitude},${longitude})
+            ["name"]["leisure"~"park|garden|nature_reserve"];
+
+        nwr(around:5000,${latitude},${longitude})
+            ["name"]["natural"~"beach|cave_entrance|peak|waterfall"];
+
+        nwr(around:5000,${latitude},${longitude})
+            ["name"]["building"~"church|cathedral"];
+    );
+    out center tags;
+`;
+
 
     try {
         const response = await fetch(
@@ -394,7 +402,7 @@ async function loadNearbyAttractions(latitude, longitude) {
 
         attractionsList.innerHTML = "";
 
-        const attractions = data.elements.slice(0, 12);
+        const attractions = data.elements.slice(0, 25);
 
         if (attractions.length === 0) {
             attractionsList.textContent =
@@ -402,26 +410,58 @@ async function loadNearbyAttractions(latitude, longitude) {
             return;
         }
 
-        attractions.forEach(item => {
+     
+attractions.forEach(item => {
 
-            const card = document.createElement("div");
-            card.className = "attraction-card";
+    const card = document.createElement("div");
+    card.className = "attraction-card";
 
-            const name = document.createElement("h3");
-            name.textContent = item.tags.name;
+    const name = document.createElement("h3");
+    name.textContent = item.tags.name;
 
-            const category = document.createElement("p");
-            category.textContent =
-                item.tags.tourism ||
-                item.tags.historic ||
-                item.tags.leisure ||
-                "Tourist attraction";
+    const category = document.createElement("p");
+    category.textContent =
+        item.tags.tourism ||
+        item.tags.historic ||
+        item.tags.leisure ||
+        item.tags.natural ||
+        item.tags.building ||
+        "Tourist attraction";
 
-            card.appendChild(name);
-            card.appendChild(category);
+    card.appendChild(name);
+    card.appendChild(category);
 
-            attractionsList.appendChild(card);
+    // Get attraction coordinates
+    const lat = item.lat ?? item.center?.lat;
+    const lon = item.lon ?? item.center?.lon;
+
+    if (lat != null && lon != null) {
+
+        const button = document.createElement("button");
+        button.textContent = "View on Map";
+
+        button.addEventListener("click", () => {
+
+            map.flyTo([lat, lon], 16);
+
+            L.marker([lat, lon])
+                .addTo(map)
+                .bindPopup(item.tags.name)
+                .openPopup();
+
+            document.getElementById("travelMap")
+                .scrollIntoView({
+                    behavior: "smooth",
+                    block: "center"
+                });
         });
+
+        card.appendChild(button);
+    }
+
+    attractionsList.appendChild(card);
+});
+   
 
     } catch (error) {
         console.error("Attraction error:", error);
