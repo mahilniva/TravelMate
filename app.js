@@ -252,15 +252,17 @@ document.getElementById("convertBtn").addEventListener(
 let activeDestinationMarker = null;
 function initializeTravelMap() 
 {
-let activeDestinationMarker = null;
     // Create the map and set its initial view
-    map = L.map("travelMap").setView([20, 0], 2);
+    map = L.map("travelMap").setView([11.4102, 76.6950], 12);
 
-    // Load OpenStreetMap tiles
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19
-    }).addTo(map);
+    // Load offline Ooty PMTiles map
+const offlineMapLayer = protomapsL.leafletLayer({
+    url: "./ooty.pmtiles",
+    flavor: "light",
+    lang: "en"
+});
+
+offlineMapLayer.addTo(map);
 
     // Tourist destinations with coordinates
     touristPlaces = [

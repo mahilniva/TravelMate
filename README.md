@@ -183,5 +183,3 @@ Further development focuses on:
 GitHub: https://github.com/mahilniva/TravelMate
 
 ---
-
-*TravelMate – Explore more, travel smarter, even offline.*
