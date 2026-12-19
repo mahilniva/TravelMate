@@ -45,7 +45,268 @@
         <p>Search a destination to discover nearby attractions.</p>
     </div>
 </section>
-<div class="location-search">
+<!-- Nearby Facilities -->
+<section class="facilities-section">
+    <h2>🏨 Nearby Facilities</h2>
+    <p>Find useful facilities around your destination.</p>
+
+    <select id="facilityType">
+        <option value="food">Restaurants</option>
+        <option value="hotel">Hotels</option>
+        <option value="hospital">Hospitals</option>
+        <option value="pharmacy">Pharmacies</option>
+        <option value="atm">ATMs</option>
+        <option value="transport">Bus & Railway Stations</option>
+    </select>
+
+<button onclick="loadNearbyFacilities(window.currentLatitude, window.currentLongitude)">
+    Find Nearby Facilities
+</button>
+    <div id="facilitiesList">
+        <p>Select a facility to discover nearby places.</p>
+    </div>
+</section>
+
+<!-- Weather Information -->
+<section class="weather-section">
+    <h2>🌤️ Destination Weather</h2>
+    <p>Check the weather before planning your trip.</p>
+
+    <div class="weather-search">
+        <input
+            type="text"
+            id="weatherLocation"
+            placeholder="Enter destination (e.g. Ooty)"
+        >
+
+        <button onclick="getWeather()">
+            Check Weather
+        </button>
+    </div>
+
+    <div id="weatherResult">
+        <p>Search a destination to view its weather.</p>
+    </div>
+</section>
+<!-- Distance and Travel Time -->
+<section class="distance-section">
+    <h2>📍 Distance & Travel Time</h2>
+    <p>Find the distance between two destinations.</p>
+
+    <div class="distance-search">
+        <input type="text" id="startLocation"
+            placeholder="Starting location">
+
+        <input type="text" id="endLocation"
+            placeholder="Destination">
+            <button onclick="getDirectionsFromGPS()">
+    📍 Get Directions from My Location
+</button>
+
+        <button onclick="calculateDistance()">
+            Calculate Route
+        </button>
+    </div>
+
+    <div id="distanceResult">
+        <p>Enter two locations to calculate your route.</p>
+    </div>
+</section>  
+<section class="destination-section"></section>  
+<!-- Favourite Destinations -->
+<section class="favourites-section">
+    <h2>❤️ My Favourite Destinations</h2>
+    <div id="favouritesList">
+        <p>Your favourite destinations will appear here.</p>
+    </div>
+</section>
+<!-- Trip Planner -->
+
+    
+<section class="trip-planner-section">
+    <h2>🧳 My Trip Planner</h2>
+    <p>Plan, organize and manage your complete trip.</p>
+
+    <div class="trip-dates">
+        <h3>📅 Trip Schedule</h3>
+
+        <label for="tripStartDate">Start Date:</label>
+        <input
+            type="date"
+            id="tripStartDate"
+        >
+
+        <label for="tripEndDate">End Date:</label>
+        <input
+            type="date"
+            id="tripEndDate"
+        >
+
+        <button onclick="calculateTripDuration()">
+            Calculate Trip Duration
+        </button>
+
+        <div id="tripDuration">
+            Select your trip dates.
+        </div>
+    </div>
+
+    <div class="trip-input">
+        <h3>📍 Add Destinations</h3>
+
+        <input
+            type="text"
+            id="tripDestination"
+            placeholder="Enter destination"
+        >
+
+        <input
+            type="number"
+            id="tripDay"
+            placeholder="Day number"
+            min="1"
+            value="1"
+        >
+
+        <button onclick="addTripDestination()">
+            Add to Trip
+        </button>
+    </div>
+
+    <div id="tripList">
+        <p>No destinations added to your trip yet.</p>
+    </div>
+    <button onclick="completeCurrentTrip()">
+    ✅ Mark Trip as Completed
+</button>
+</section>
+
+<section class="history-section">
+    <h2>🕒 My Travel History</h2>
+    <p>View your previously completed trips.</p>
+
+    <div id="travelHistoryList">
+        <p>No completed trips yet.</p>
+    </div>
+</section>
+
+<section class="budget-section">
+    <h2>💰 Trip Budget Calculator</h2>
+    <p>Estimate your travel expenses before starting your trip.</p>
+
+    <div class="budget-inputs">
+
+        <label>Accommodation Cost Per Night (₹)</label>
+        <input
+            type="number"
+            id="hotelCost"
+            placeholder="Enter hotel cost"
+            min="0"
+        >
+
+        <label>Number of Nights</label>
+        <input
+            type="number"
+            id="hotelNights"
+            placeholder="Enter number of nights"
+            min="0"
+            value="1"
+        >
+
+        <label>Food Cost Per Day (₹)</label>
+        <input
+            type="number"
+            id="foodCost"
+            placeholder="Enter food cost"
+            min="0"
+        >
+
+        <label>Transportation Cost (₹)</label>
+        <input
+            type="number"
+            id="transportCost"
+            placeholder="Enter transport cost"
+            min="0"
+        >
+
+        <label>Other Expenses (₹)</label>
+        <input
+            type="number"
+            id="otherCost"
+            placeholder="Enter other expenses"
+            min="0"
+        >
+
+        <button onclick="calculateTripBudget()">
+            Calculate Budget
+        </button>
+
+    </div>
+
+    <div id="budgetResult">
+        <p>Your estimated trip budget will appear here.</p>
+    </div>
+</section>
+
+<section class="packing-section">
+    <h2>🎒 Smart Packing Checklist</h2>
+    <p>Prepare your travel essentials before starting your journey.</p>
+
+    <div class="packing-input">
+        <input
+            type="text"
+            id="packingItem"
+            placeholder="Enter an item (e.g. Clothes)"
+        >
+
+        <button onclick="addPackingItem()">
+            Add Item
+        </button>
+    </div>
+
+    <div id="packingList">
+        <p>Your packing checklist is empty.</p>
+    </div>
+
+    <div id="packingProgress">
+        0 items packed.
+    </div>
+</section>
+
+
+
+         <!-- Language Translator -->
+<section class="translator-section">
+    <h2>🌐 Travel Language Translator</h2>
+    <p>Translate words and sentences while travelling.</p>
+
+    <textarea id="translateInput"
+        placeholder="Enter text to translate..."></textarea>
+
+    <select id="targetLanguage">
+        <option value="ta">Tamil</option>
+        <option value="hi">Hindi</option>
+        <option value="ml">Malayalam</option>
+        <option value="te">Telugu</option>
+        <option value="kn">Kannada</option>
+        <option value="fr">French</option>
+        <option value="es">Spanish</option>
+    </select>
+    <!-- Offline Travel Phrasebook -->
+<section class="phrasebook-section">
+    <h2>📖 Offline Travel Phrasebook</h2>
+    <p>Useful travel phrases available without internet.</p>
+
+    <div id="phrasebookList"></div>
+</section>
+
+    <button onclick="translateText()">Translate</button>
+
+    <div id="translationResult">
+        <p>Your translation will appear here.</p>
+    </div>
+</section>     
+      <div class="location-search">
     <input
         type="text"
         id="locationSearch"
@@ -56,7 +317,17 @@
         Search Location
     </button>
 </div>
+<div class="gps-controls">
+    <button onclick="getCurrentLocation()">
+        📍 Use My Current Location
+    </button>
 
+    <button onclick="stopGPSTracking()">
+        ⏹ Stop GPS Tracking
+    </button>
+</div>
+
+<p id="gpsStatus">Your current location is not detected yet.</p>
     <div id="travelMap"></div>
 </section>
 

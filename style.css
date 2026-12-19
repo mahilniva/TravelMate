@@ -249,3 +249,353 @@ footer {
     border-radius: 12px;
     box-shadow: 0 3px 10px rgba(0,0,0,0.08);
 }
+.attraction-image {
+    width: 100%;
+    height: 200px;
+    object-fit: cover;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    background: #eeeeee;
+    display: block;
+}
+.attraction-card {
+    overflow: hidden;
+    border-radius: 12px;
+}
+.weather-section {
+    margin: 25px 0;
+    padding: 20px;
+    background: #f0f8ff;
+    border-radius: 12px;
+}
+
+.weather-search {
+    display: flex;
+    gap: 10px;
+    margin: 15px 0;
+    flex-wrap: wrap;
+}
+
+.weather-search input {
+    flex: 1;
+    min-width: 180px;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.weather-search button {
+    padding: 12px 20px;
+    border: none;
+    border-radius: 8px;
+    background: #2878b5;
+    color: white;
+    cursor: pointer;
+}
+
+#weatherResult {
+    margin-top: 15px;
+    padding: 15px;
+    background: white;
+    border-radius: 10px;
+}
+.distance-section {
+    margin: 25px 0;
+    padding: 20px;
+    background: #f0f8ff;
+    border-radius: 12px;
+}
+
+.distance-search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.distance-search input {
+    flex: 1;
+    min-width: 180px;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.distance-search button {
+    padding: 12px 20px;
+    background: #2878b5;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+#distanceResult {
+    padding: 15px;
+    background: white;
+    border-radius: 10px;
+}
+.translator-section {
+    margin: 25px 0;
+    padding: 20px;
+    background: #f5f0ff;
+    border-radius: 12px;
+}
+
+.translator-section textarea,
+.translator-section select {
+    width: 100%;
+    padding: 12px;
+    margin: 10px 0;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.translator-section textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+
+.translator-section button {
+    padding: 12px 20px;
+    background: #7652b5;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+#translationResult {
+    margin-top: 15px;
+    padding: 15px;
+    background: white;
+    border-radius: 10px;
+}
+.phrasebook-section {
+    margin: 25px 0;
+    padding: 20px;
+    background: #fff8e8;
+    border-radius: 12px;
+}
+
+.phrase-card {
+    background: white;
+    padding: 12px;
+    margin: 10px 0;
+    border-radius: 8px;
+    border-left: 4px solid #e6a23c;
+}
+
+.phrase-card p {
+    margin: 6px 0;
+}
+.facilities-section {
+    margin: 25px 0;
+    padding: 20px;
+    background: #eef7ff;
+    border-radius: 12px;
+}
+
+.facilities-section select {
+    width: 100%;
+    padding: 12px;
+    margin: 12px 0;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.facilities-section button {
+    padding: 12px 20px;
+    background: #2878b5;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.facility-card {
+    background: white;
+    padding: 15px;
+    margin: 12px 0;
+    border-radius: 10px;
+}
+/* Trip Planner Styling */
+.trip-planner-section {
+    background: #eef8f4;
+    padding: 25px;
+    margin: 25px auto;
+    border-radius: 15px;
+    text-align: center;
+}
+
+.trip-input {
+    margin: 15px 0;
+}
+
+.trip-input input {
+    padding: 12px;
+    width: 250px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+.trip-input button {
+    padding: 12px 18px;
+    background: #185c49;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.trip-planner-section .destination-card {
+    margin-top: 15px;
+}
+
+.budget-section {
+    background: #fff8e8;
+    padding: 25px;
+    margin: 25px auto;
+    border-radius: 15px;
+    text-align: center;
+}
+
+.budget-inputs {
+    max-width: 500px;
+    margin: 20px auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.budget-inputs input {
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+.budget-inputs label {
+    text-align: left;
+    font-weight: bold;
+}
+
+.budget-inputs button {
+    padding: 12px;
+    background: #185c49;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+#budgetResult {
+    margin-top: 20px;
+    font-weight: bold;
+}
+
+.packing-section {
+    background: #eef5ff;
+    padding: 25px;
+    margin: 25px auto;
+    border-radius: 15px;
+    text-align: center;
+}
+
+.packing-input {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 20px auto;
+    flex-wrap: wrap;
+}
+
+.packing-input input {
+    padding: 12px;
+    width: 250px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+.packing-input button {
+    padding: 12px 18px;
+    background: #185c49;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.packing-item {
+    background: white;
+    padding: 12px;
+    margin: 10px auto;
+    border-radius: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.packing-item label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.packing-item button {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 7px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+#packingProgress {
+    margin-top: 15px;
+    font-weight: bold;
+}
+
+.history-section {
+    background: #f5efff;
+    padding: 25px;
+    margin: 25px auto;
+    border-radius: 15px;
+    text-align: center;
+}
+
+.history-card {
+    background: white;
+    padding: 18px;
+    margin: 15px auto;
+    border-radius: 10px;
+    text-align: left;
+}
+
+.history-card button {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+.gps-instructions {
+    text-align: left;
+    padding-left: 35px;
+    margin: 15px auto;
+    max-width: 700px;
+}
+
+.gps-instructions li {
+    padding: 10px;
+    margin-bottom: 8px;
+    line-height: 1.6;
+    text-align: left;
+    background: #f0f6ff;
+    border-radius: 8px;
+}
+
+.gps-instructions small {
+    color: #555;
+}
