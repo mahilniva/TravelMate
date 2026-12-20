@@ -1,30 +1,27 @@
-
-let db;
+    let db;
 
 function openDatabase() {
     return new Promise((resolve, reject) => {
 
         const request = indexedDB.open("TravelMateDB", 2);
 
-       
-request.onupgradeneeded = function (event) {
-    db = event.target.result;
+        request.onupgradeneeded = function (event) {
+            db = event.target.result;
 
-    // Store destination information
-    if (!db.objectStoreNames.contains("destinations")) {
-        db.createObjectStore("destinations", {
-            keyPath: "name"
-        });
-    }
+            // Store destination information
+            if (!db.objectStoreNames.contains("destinations")) {
+                db.createObjectStore("destinations", {
+                    keyPath: "name"
+                });
+            }
 
-    // Store currency exchange rates
-    if (!db.objectStoreNames.contains("currencyRates")) {
-        db.createObjectStore("currencyRates", {
-            keyPath: "base"
-        });
-    }
-};
-
+            // Store currency exchange rates
+            if (!db.objectStoreNames.contains("currencyRates")) {
+                db.createObjectStore("currencyRates", {
+                    keyPath: "base"
+                });
+            }
+        };
 
         request.onsuccess = function (event) {
             db = event.target.result;
