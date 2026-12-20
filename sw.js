@@ -1,5 +1,4 @@
-
-const CACHE_NAME = "travelmate-v3";
+const CACHE_NAME = "travelmate-v4";
 const MAP_CACHE_NAME = "travelmate-map-tiles-v2";
 
 const APP_FILES = [
@@ -7,17 +6,29 @@ const APP_FILES = [
     "./index.html",
     "./style.css",
     "./app.js",
-    "./database.js"
+    "./database.js",
+    "./images/hero.jpg",
+    "./images/ooty.jpg",
+    "./images/kodaikanal.jpg",
+    "./images/mysore-palace.jpg",
+    "./images/eiffel.jpg",
+    "./images/colosseum.jpg",
+    "./images/burj-khalifa.jpg",
+    encodeURI("./images/taj mahal.jpg")
 ];
 
 const OFFLINE_MAP_FILE = "./ooty.pmtiles";
 
-// Install and cache application files and offline map archive
+// Install and cache application files, images, and offline map archive
 self.addEventListener("install", event => {
     event.waitUntil(
         Promise.all([
-            caches.open(CACHE_NAME).then(cache => {
-                return cache.addAll(APP_FILES);
+            caches.open(CACHE_NAME).then(async cache => {
+                await Promise.allSettled(
+                    APP_FILES.map(file =>
+                        cache.add(new Request(file, { cache: "reload" }))
+                    )
+                );
             }),
 
             caches.open(MAP_CACHE_NAME).then(cache => {
@@ -29,7 +40,7 @@ self.addEventListener("install", event => {
     self.skipWaiting();
 });
 
-// Activate service worker
+// Activate service worker and remove stale caches
 self.addEventListener("activate", event => {
     event.waitUntil(
         caches.keys().then(cacheNames => {
@@ -45,7 +56,7 @@ self.addEventListener("activate", event => {
     );
 });
 
-// Serve application files and offline PMTiles archive
+// Serve application files, images, and offline PMTiles archive
 self.addEventListener("fetch", event => {
     if (event.request.method !== "GET") return;
 
@@ -159,12 +170,29 @@ self.addEventListener("fetch", event => {
         return;
     }
 
-    // Cache-first for TravelMate application files
+    // Cache-first for TravelMate application files & local images
     event.respondWith(
-        caches.match(event.request).then(cachedResponse => {
-            return cachedResponse || fetch(event.request);
-        }).catch(() => {
-            return caches.match("./index.html");
+        caches.match(event.request).then(async cachedResponse => {
+            if (cachedResponse) return cachedResponse;
+
+            try {
+                const networkResponse = await fetch(event.request);
+                const isSameOriginImage =
+                    url.origin === self.location.origin &&
+                    /\.(png|jpe?g|webp|gif|svg)$/i.test(url.pathname);
+
+                if (networkResponse.ok && isSameOriginImage) {
+                    const cache = await caches.open(CACHE_NAME);
+                    await cache.put(event.request, networkResponse.clone());
+                }
+
+                return networkResponse;
+            } catch (error) {
+                if (event.request.destination === "image") {
+                    return caches.match("./images/hero.jpg");
+                }
+                return caches.match("./index.html");
+            }
         })
     );
 });

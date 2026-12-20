@@ -1,4 +1,77 @@
+const DESTINATION_IMAGES = {
+  ooty: "./images/ooty.jpg",
+  ambur: "./images/ambur.jpg",
+  coonoor: "./images/coonoor.jpg",
+  erode: "./images/erode.jpg",
+  "taj mahal": "./images/taj-mahal.jpg",
+  "burj khalifa": "./images/burj-khalifa.jpg",
+  colosseum: "./images/colosseum.jpg",
+  "eiffel tower": "./images/eiffel-tower.jpg"
+};
 
+function getDestinationImage(placeName = "", category = "") {
+  const key = String(placeName).trim().toLowerCase();
+  if (DESTINATION_IMAGES[key]) return DESTINATION_IMAGES[key];
+
+  const text = `${placeName} ${category}`.toLowerCase();
+  if (text.includes("hill") || text.includes("mountain") || text.includes("nilgiri")) {
+    return "./images/fallback-hills.jpg";
+  }
+  if (text.includes("beach") || text.includes("coast") || text.includes("island")) {
+    return "./images/fallback-coast.jpg";
+  }
+  if (
+    text.includes("heritage") ||
+    text.includes("fort") ||
+    text.includes("temple") ||
+    text.includes("monument") ||
+    text.includes("palace")
+  ) {
+    return "./images/fallback-heritage.jpg";
+  }
+  return "./images/fallback.jpg";
+}
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeJsArg(value = "") {
+  return String(value)
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, " ");
+}
+
+function handleCardImageError(imgEl, placeName = "") {
+  if (!imgEl || imgEl.dataset.fallbackApplied === "1") return;
+
+  if (!imgEl.src.endsWith("/images/fallback.jpg") && !imgEl.dataset.triedFallback) {
+    imgEl.dataset.triedFallback = "1";
+    imgEl.src = "./images/fallback.jpg";
+    return;
+  }
+
+  imgEl.dataset.fallbackApplied = "1";
+  const initials = String(placeName)
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0] || "")
+    .join("")
+    .toUpperCase() || "TM";
+
+  const fallbackBox = document.createElement("div");
+  fallbackBox.className = "card-media card-media-fallback";
+  fallbackBox.setAttribute("aria-hidden", "true");
+  fallbackBox.textContent = initials;
+  imgEl.replaceWith(fallbackBox);
+}
 let destinations = [];
 
 // Connect HTML elements
@@ -137,11 +210,10 @@ async function startApp() {
         let savedPlaces = await getDestinations();
 
         // Add sample data only when database is empty
-        // Update database with the latest tourist destinations
-await saveDestinations(sampleDestinations);
-
-savedPlaces = await getDestinations();
-
+        if (!savedPlaces || savedPlaces.length === 0) {
+            await saveDestinations(sampleDestinations);
+            savedPlaces = await getDestinations();
+        }
         destinations = savedPlaces;
 
         displayDestinations(destinations);
@@ -868,20 +940,27 @@ async function loadNearbyFacilities(latitude, longitude) {
         hospital: '["amenity"~"hospital|clinic"]',
         pharmacy: '["amenity"="pharmacy"]',
         atm: '["amenity"="atm"]',
-        transport: '["railway"="station"]["public_transport"="station"]'
+        transport: '["railway"="station"]'
     };
 
-    let filter = filters[type];
+    const filter = filters[type];
 
-    if (type === "transport") {
-        filter = '["railway"="station"]';
-    }
+    const transportClause = type === "transport"
+        ? `
+            node(around:5000,${latitude},${longitude})["railway"="station"];
+            way(around:5000,${latitude},${longitude})["railway"="station"];
+            node(around:5000,${latitude},${longitude})["amenity"="bus_station"];
+            way(around:5000,${latitude},${longitude})["amenity"="bus_station"];
+        `
+        : `
+            node(around:5000,${latitude},${longitude})${filter};
+            way(around:5000,${latitude},${longitude})${filter};
+        `;
 
     const query = `
         [out:json][timeout:25];
         (
-            node(around:5000,${latitude},${longitude})${filter};
-            way(around:5000,${latitude},${longitude})${filter};
+            ${transportClause}
         );
         out center tags;
     `;
@@ -992,6 +1071,7 @@ function addToFavourites(placeName) {
         JSON.stringify(favourites)
     );
 
+    displayFavourites();
     alert(placeName + " added to Favourites! ❤️");
 }
 function displayFavourites() {
@@ -1233,72 +1313,6 @@ function editTripDay(placeName) {
     displayTripPlan();
     alert("Trip day updated successfully!");
 }// Remove destination
-function removeTripDestination(placeName) {
-    let tripPlaces = JSON.parse(
-        localStorage.getItem("travelMateTrip")
-    ) || [];
-
-    tripPlaces = tripPlaces.filter(place =>
-        (typeof place === "string" ? place : place.name) !== placeName
-    );
-
-    localStorage.setItem(
-        "travelMateTrip",
-        JSON.stringify(tripPlaces)
-    );
-
-    displayTripPlan();
-}
-function editTripDay(placeName) {
-    let tripPlaces = JSON.parse(
-        localStorage.getItem("travelMateTrip")
-    ) || [];
-
-    const place = tripPlaces.find(item =>
-        typeof item === "string"
-            ? item === placeName
-            : item.name === placeName
-    );
-
-    if (!place) return;
-
-    const currentDay =
-        typeof place === "string" ? 1 : place.day;
-
-    const newDay = prompt(
-        "Enter the new day number:",
-        currentDay
-    );
-
-    if (newDay === null) return;
-
-    const day = Number(newDay);
-
-    if (!Number.isInteger(day) || day < 1) {
-        alert("Please enter a valid day number!");
-        return;
-    }
-
-    tripPlaces = tripPlaces.map(item => {
-        if (
-            (typeof item === "string" ? item : item.name) === placeName
-        ) {
-            return { name: placeName, day: day };
-        }
-
-        return typeof item === "string"
-            ? { name: item, day: 1 }
-            : item;
-    });
-
-    localStorage.setItem(
-        "travelMateTrip",
-        JSON.stringify(tripPlaces)
-    );
-
-    displayTripPlan();
-    alert("Trip day updated successfully!");
-}
 
 function calculateTripDuration() {
     const startInput = document.getElementById("tripStartDate");
@@ -2010,3 +2024,405 @@ function updateNavigationProgress(latitude, longitude) {
         alert("🎉 You have reached your destination!");
     }
 }
+// Smoothly scroll to Destination Details when clicking "View Details"
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest("button, a");
+  if (!btn) return;
+  const label = (btn.textContent || "").trim().toLowerCase();
+  if (label.includes("view details")) {
+    const detailsSection = document.getElementById("details");
+    if (detailsSection) {
+      setTimeout(() => {
+        detailsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    }
+  }
+});
+// Smoothly scroll to Favourites after clicking Add/Remove Favourites
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest("button, a");
+  if (!btn) return;
+  const label = (btn.textContent || "").trim().toLowerCase();
+  const isFavAction =
+    label.includes("add to favourite") ||
+    label.includes("add to favorite") ||
+    label.includes("remove from favourite") ||
+    label.includes("remove from favorite");
+
+  if (!isFavAction) return;
+
+  const favSection =
+    document.getElementById("favouritesList")?.closest(".panel, section") ||
+    document.getElementById("favouritesList");
+
+  if (favSection) {
+    favSection.scrollMarginTop = "96px";
+    setTimeout(() => {
+      favSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 180);
+  }
+});
+// TravelMate — Wire local images/*.jpg into Destination & Favourite cards with offline fallbacks
+(function wireTravelMateCardPhotos() {
+  const PHOTO_MAP = {
+    "burj khalifa": "./images/burj-khalifa.jpg",
+    "colosseum": "./images/colosseum.jpg",
+    "eiffel tower": "./images/eiffel.jpg",
+    "eiffel": "./images/eiffel.jpg",
+    "kodaikanal": "./images/kodaikanal.jpg",
+    "mysore palace": "./images/mysore-palace.jpg",
+    "ooty": "./images/ooty.jpg",
+    "taj mahal": "./images/taj mahal.jpg"
+  };
+
+  function makeOfflineFallback(label = "Destination") {
+    const clean = String(label).replace(/[<>&"]/g, "").slice(0, 32);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380">
+      <rect width="640" height="380" fill="#244C3B"/>
+      <rect x="22" y="22" width="596" height="336" rx="14" fill="none" stroke="#DDD0BC" stroke-opacity="0.45"/>
+      <text x="320" y="182" text-anchor="middle" fill="#F5F1E8" font-family="Georgia, serif" font-size="30">${clean}</text>
+      <text x="320" y="220" text-anchor="middle" fill="#C58B62" font-family="sans-serif" font-size="13" letter-spacing="3">TRAVELMATE</text>
+    </svg>`;
+    return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+  }
+
+  function resolvePhotoSrc(title) {
+    const key = String(title || "").trim().toLowerCase();
+    if (PHOTO_MAP[key]) return encodeURI(PHOTO_MAP[key]);
+
+    // Match partial names like "Ooty, Tamil Nadu" or "Taj Mahal, Agra"
+    for (const [name, path] of Object.entries(PHOTO_MAP)) {
+      if (key.includes(name)) return encodeURI(path);
+    }
+
+    const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    return slug ? encodeURI(`./images/${slug}.jpg`) : "";
+  }
+
+  function applyPhotosToContainer(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const cards = container.querySelectorAll(":scope > div, :scope > article");
+    cards.forEach((card) => {
+      const heading = card.querySelector("h3, h4, strong, .card-title");
+      const title = (heading?.textContent || card.dataset.name || "Destination").trim();
+      const fallback = makeOfflineFallback(title);
+      const targetSrc = resolvePhotoSrc(title) || fallback;
+
+      let img = card.querySelector("img.tm-card-photo");
+      if (!img) {
+        img = document.createElement("img");
+        img.className = "tm-card-photo";
+        img.loading = "lazy";
+        img.decoding = "async";
+        card.prepend(img);
+      }
+
+      img.alt = title;
+      if (img.dataset.tmSrc !== targetSrc) {
+        img.dataset.tmSrc = targetSrc;
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = fallback;
+        };
+        img.src = targetSrc;
+      }
+    });
+  }
+
+  function syncAllCardPhotos() {
+    applyPhotosToContainer("destinationList");
+    applyPhotosToContainer("favouritesList");
+  }
+
+  function observeContainers() {
+    syncAllCardPhotos();
+    ["destinationList", "favouritesList"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.tmPhotoObserved) return;
+      el.dataset.tmPhotoObserved = "1";
+      new MutationObserver(syncAllCardPhotos).observe(el, {
+        childList: true,
+        subtree: true
+      });
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", observeContainers);
+  } else {
+    observeContainers();
+  }
+  window.addEventListener("load", () => setTimeout(observeContainers, 250));
+})();
+// Guard Leaflet against NaN coordinates during route/GPS lookups
+(function guardLeafletLatLng() {
+  if (!window.L || !L.latLng || L.latLng.__tmGuarded) return;
+  const origLatLng = L.latLng.bind(L);
+
+  L.latLng = function (a, b, c) {
+    const res = origLatLng(a, b, c);
+    if (res && (Number.isNaN(res.lat) || Number.isNaN(res.lng))) {
+      const box = document.getElementById("distanceResult");
+      if (box) {
+        box.innerHTML =
+          '<p class="muted-copy">Could not find valid coordinates for that route. Check both locations and try again.</p>';
+      }
+      throw new Error("TravelMate: skipped invalid NaN LatLng");
+    }
+    return res;
+  };
+  L.latLng.__tmGuarded = true;
+})();
+// TravelMate — Guard translateText() responses & verify EUR -> INR formatting
+(function hardenTranslationAndCurrency() {
+  const OFFLINE_PHRASE_FALLBACKS = {
+    "hello|ta": "வணக்கம் (Vanakkam)",
+    "hello|hi": "नमस्ते (Namaste)",
+    "thank you|ta": "நன்றி (Nandri)",
+    "thank you|hi": "धन्यवाद (Dhanyavad)",
+    "where is the station?|ta": "நிலையம் எங்கே இருக்கிறது?",
+    "where is the station?|hi": "स्टेशन कहाँ है?",
+    "how much is this?|ta": "இது எவ்வளவு?",
+    "how much is this?|hi": "यह कितने का है?"
+  };
+
+  function isSuspiciousTranslation(sourceText, translatedText) {
+    const src = String(sourceText || "").trim();
+    const out = String(translatedText || "").trim();
+    if (!out) return true;
+
+    const lower = out.toLowerCase();
+    if (
+      lower.includes("mymemory warning") ||
+      lower.includes("query length limit") ||
+      lower.includes("invalid language pair") ||
+      lower.includes("quota") ||
+      lower === "ps"
+    ) {
+      return true;
+    }
+
+    // Catch short, single-token Latin gibberish when translating real phrases
+    if (src.split(/\s+/).length >= 2 && /^[a-z]{1,3}$/i.test(out)) {
+      return true;
+    }
+
+    return false;
+  }
+
+  // Wrap fetch only for MyMemory calls so maps, weather & rates stay untouched
+  if (typeof window.fetch === "function" && !window.fetch.__tmTranslateWrapped) {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+      const url = typeof input === "string" ? input : input?.url || "";
+      const response = await origFetch(input, init);
+
+      if (!url.includes("api.mymemory.translated.net")) {
+        return response;
+      }
+
+      try {
+        const clone = response.clone();
+        const data = await clone.json();
+        const srcText = (document.getElementById("translateInput")?.value || "").trim();
+        const targetLang = (document.getElementById("targetLanguage")?.value || "").trim().toLowerCase();
+        const candidate = data?.responseData?.translatedText;
+
+        if (isSuspiciousTranslation(srcText, candidate)) {
+          const offlineKey = `${srcText.toLowerCase()}|${targetLang}`;
+          const fallbackText =
+            OFFLINE_PHRASE_FALLBACKS[offlineKey] ||
+            "Translation service returned an incomplete response. Please try again or use the Offline Travel Phrasebook below.";
+
+          const patched = {
+            ...data,
+            responseStatus: 200,
+            responseData: {
+              ...(data.responseData || {}),
+              translatedText: fallbackText
+            },
+            __tmFallback: true
+          };
+
+          return new Response(JSON.stringify(patched), {
+            status: 200,
+            statusText: "OK",
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+      } catch (_) {
+        // Let normal error handling proceed if JSON parsing fails
+      }
+
+      return response;
+    };
+    window.fetch.__tmTranslateWrapped = true;
+  }
+
+  // Double-check EUR -> INR formatting & catch scaled/corrupt cached rates
+  function checkCurrencyDisplay() {
+    const resultEl = document.getElementById("conversionResult");
+    const rateStatusEl = document.getElementById("rateStatus");
+    const amount = Number(document.getElementById("amount")?.value || 0);
+    const fromCurr = document.getElementById("fromCurrency")?.value;
+    const toCurr = document.getElementById("toCurrency")?.value;
+
+    if (!resultEl || !amount || Number.isNaN(amount)) return;
+    if (fromCurr !== "EUR" || toCurr !== "INR") return;
+
+    const rawText = resultEl.textContent || "";
+    const numericMatch = rawText.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+    if (!numericMatch) return;
+
+    const shownInr = Number(numericMatch[1]);
+    const impliedRate = shownInr / amount;
+
+    // Sanity band for EUR -> INR (normal rates sit roughly around ~85–130 INR per EUR)
+    if (impliedRate > 500 || impliedRate < 20) {
+      const formattedApprox = new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 2
+      }).format(shownInr);
+
+      if (rateStatusEl && !rateStatusEl.dataset.tmRateWarned) {
+        rateStatusEl.dataset.tmRateWarned = "1";
+        rateStatusEl.textContent = `${rateStatusEl.textContent} · Check cached EUR→INR rate (displayed: ${formattedApprox}, implied ${impliedRate.toFixed(1)}/EUR).`;
+      }
+    }
+  }
+
+  function observeCurrency() {
+    const el = document.getElementById("conversionResult");
+    if (!el || el.dataset.tmCurrObserved) return;
+    el.dataset.tmCurrObserved = "1";
+    new MutationObserver(checkCurrencyDisplay).observe(el, {
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+    checkCurrencyDisplay();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", observeCurrency);
+  } else {
+    observeCurrency();
+  }
+})();
+// TravelMate — Non-blocking in-page toast (replaces alert() popups)
+(function enableTravelMateToast() {
+  if (window.showToast) return;
+
+  function ensureToastContainer() {
+    let el = document.getElementById("tmToast");
+    if (el) return el;
+    el = document.createElement("div");
+    el.id = "tmToast";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    document.body.appendChild(el);
+    return el;
+  }
+
+  let hideTimer = null;
+  window.showToast = function showToast(message) {
+    const el = ensureToastContainer();
+    el.textContent = String(message || "");
+    el.classList.add("is-visible");
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      el.classList.remove("is-visible");
+    }, 2600);
+  };
+
+  const origAlert = window.alert ? window.alert.bind(window) : null;
+  window.alert = function (msg) {
+    const text = String(msg || "");
+    // Keep critical errors visible if needed, otherwise show a non-blocking toast
+    if (/error|failed|invalid/i.test(text) && !document.body) {
+      return origAlert && origAlert(text);
+    }
+    window.showToast(text);
+  };
+})();
+// TravelMate — Keep visible UI text traveler-friendly (removes dev jargon)
+(function cleanDeveloperCopy() {
+  const REPLACEMENTS = [
+    [/\bIndexedDB\b/gi, "offline storage"],
+    [/\bPMTiles\b/gi, "offline map"],
+    [/\bLocal\s*Storage\b/gi, "Saved Places"],
+    [/\bService\s*Worker\b/gi, "offline support"],
+    [/\bCache\s*Storage\b/gi, "offline cache"],
+    [/\bOverpass\b/gi, "map search"],
+    [/\bOSRM\b/gi, "route engine"],
+    [/\bMyMemory\b/gi, "phrase translator"],
+    [/\bLatLng\b/gi, "coordinates"],
+    [/\bJSON\b/gi, "data"],
+    [/\bMissing coordinates\b/gi, "Location coordinates weren't found"],
+    [/\bCurrency conversion error;?\b/gi, "Couldn't convert currency right now."],
+    [/\bGPS Error:\s*/gi, "Location issue: "],
+    [/\bDestination not found\b/gi, "We couldn't find that place"],
+    [/\bRoute not available\b/gi, "No route found between those stops"]
+  ];
+
+  function scrubString(text) {
+    let out = text;
+    for (const [pattern, replacement] of REPLACEMENTS) {
+      out = out.replace(pattern, replacement);
+    }
+    return out;
+  }
+
+  function scrubRoot(root = document.body) {
+    if (!root) return;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const tag = node.parentElement?.tagName;
+        if (!tag || ["SCRIPT", "STYLE", "CODE", "PRE", "TEXTAREA"].includes(tag)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return node.nodeValue && node.nodeValue.trim()
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      }
+    });
+
+    let current;
+    while ((current = walker.nextNode())) {
+      const updated = scrubString(current.nodeValue);
+      if (updated !== current.nodeValue) {
+        current.nodeValue = updated;
+      }
+    }
+
+    root.querySelectorAll("[placeholder], [title], [aria-label]").forEach((el) => {
+      for (const attr of ["placeholder", "title", "aria-label"]) {
+        const val = el.getAttribute(attr);
+        if (!val) continue;
+        const next = scrubString(val);
+        if (next !== val) el.setAttribute(attr, next);
+      }
+    });
+  }
+
+  function init() {
+    scrubRoot(document.body);
+    if (document.body && window.MutationObserver) {
+      let timer = null;
+      new MutationObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => scrubRoot(document.body), 80);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

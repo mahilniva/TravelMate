@@ -1,382 +1,470 @@
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Offline Tourist Guide</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TravelMate – Offline Tourist Guide</title>
+  <meta name="description" content="Your travel companion, even offline. Editorial travel discovery, Ooty PMTiles offline map, trip planning, budgets, packing, and essentials." />
+  <meta name="theme-color" content="#244C3B" />
 
-    <!-- Leaflet Map Styling -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
+<body>
+  <!-- Sticky Navigation Bar -->
+  <header class="site-header" id="home">
+    <nav class="nav-bar" aria-label="Primary Navigation">
+      <a class="brand" href="#home">
+        <span class="brand-mark" aria-hidden="true">TM</span>
+        <span class="brand-copy">
+          <strong>TravelMate</strong>
+          <small>Your travel companion, even offline.</small>
+        </span>
+      </a>
 
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="navLinks" onclick="toggleMobileNav()">
+        Menu
+      </button>
 
-    <header>
-        <h1>🌍 TravelMate</h1>
-        <p>Your travel companion, even offline.</p>
-    </header>
+      <ul class="nav-links" id="navLinks">
+        <li><a class="is-active" href="#home">Home</a></li>
+        <li><a href="#explore">Explore</a></li>
+        <li><a href="#maps">Maps</a></li>
+        <li><a href="#my-trips">My Trips</a></li>
+        <li><a href="#essentials">Essentials</a></li>
+      </ul>
 
-    <main>
-        <section class="welcome">
-            <h2>Explore the World</h2>
-            <p>Discover places, plan trips and travel smarter.</p>
-            <input type="text" id="searchInput"
-                placeholder="Search for a destination...">
-        </section>
+      <span class="net-status" id="netStatus" role="status" aria-live="polite">Online</span>
+    </nav>
 
-        <section class="destinations">
-            <h2>Popular Destinations</h2>
-            <div id="destinationList" class="destination-grid"></div>
-        </section>
-
-        <section id="details" class="details">
-            <h2>Destination Details</h2>
-            <p>Select a destination to see its details.</p>
-        </section>
-
-<section class="map-section">
-    <h2>🗺️ Explore Tourist Locations</h2>
-    <p>Discover tourist places on the interactive map.</p>
-<section class="attractions-section">
-    <h2>🏛️ Nearby Tourist Attractions</h2>
-    <div id="attractionsList">
-        <p>Search a destination to discover nearby attractions.</p>
-    </div>
-</section>
-<!-- Nearby Facilities -->
-<section class="facilities-section">
-    <h2>🏨 Nearby Facilities</h2>
-    <p>Find useful facilities around your destination.</p>
-
-    <select id="facilityType">
-        <option value="food">Restaurants</option>
-        <option value="hotel">Hotels</option>
-        <option value="hospital">Hospitals</option>
-        <option value="pharmacy">Pharmacies</option>
-        <option value="atm">ATMs</option>
-        <option value="transport">Bus & Railway Stations</option>
-    </select>
-
-<button onclick="loadNearbyFacilities(window.currentLatitude, window.currentLongitude)">
-    Find Nearby Facilities
-</button>
-    <div id="facilitiesList">
-        <p>Select a facility to discover nearby places.</p>
-    </div>
-</section>
-
-<!-- Weather Information -->
-<section class="weather-section">
-    <h2>🌤️ Destination Weather</h2>
-    <p>Check the weather before planning your trip.</p>
-
-    <div class="weather-search">
-        <input
-            type="text"
-            id="weatherLocation"
-            placeholder="Enter destination (e.g. Ooty)"
-        >
-
-        <button onclick="getWeather()">
-            Check Weather
-        </button>
-    </div>
-
-    <div id="weatherResult">
-        <p>Search a destination to view its weather.</p>
-    </div>
-</section>
-<!-- Distance and Travel Time -->
-<section class="distance-section">
-    <h2>📍 Distance & Travel Time</h2>
-    <p>Find the distance between two destinations.</p>
-
-    <div class="distance-search">
-        <input type="text" id="startLocation"
-            placeholder="Starting location">
-
-        <input type="text" id="endLocation"
-            placeholder="Destination">
-            <button onclick="getDirectionsFromGPS()">
-    📍 Get Directions from My Location
-</button>
-
-        <button onclick="calculateDistance()">
-            Calculate Route
-        </button>
-    </div>
-
-    <div id="distanceResult">
-        <p>Enter two locations to calculate your route.</p>
-    </div>
-</section>  
-<section class="destination-section"></section>  
-<!-- Favourite Destinations -->
-<section class="favourites-section">
-    <h2>❤️ My Favourite Destinations</h2>
-    <div id="favouritesList">
-        <p>Your favourite destinations will appear here.</p>
-    </div>
-</section>
-<!-- Trip Planner -->
-
-    
-<section class="trip-planner-section">
-    <h2>🧳 My Trip Planner</h2>
-    <p>Plan, organize and manage your complete trip.</p>
-
-    <div class="trip-dates">
-        <h3>📅 Trip Schedule</h3>
-
-        <label for="tripStartDate">Start Date:</label>
-        <input
-            type="date"
-            id="tripStartDate"
-        >
-
-        <label for="tripEndDate">End Date:</label>
-        <input
-            type="date"
-            id="tripEndDate"
-        >
-
-        <button onclick="calculateTripDuration()">
-            Calculate Trip Duration
-        </button>
-
-        <div id="tripDuration">
-            Select your trip dates.
+    <!-- Editorial Hero Section -->
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero-inner">
+        <div class="hero-labels" aria-label="Editorial pillars">
+          <span>DISCOVER</span>
+          <span>EXPLORE</span>
+          <span>EXPERIENCE</span>
         </div>
+
+        <h1 id="heroTitle">
+          Discover the world.
+          <em>Even when you're offline.</em>
+        </h1>
+
+        <p class="hero-copy">
+Search any destination worldwide—with offline map support, route and distance calculators, weather, and currency conversion.
+        </p>
+        <div class="hero-actions">
+          <div class="hero-search">
+            <label class="sr-only" for="searchInput">Search for a destination</label>
+            <input type="text" id="searchInput" placeholder="Search for a destination..." autocomplete="off" />
+          </div>
+          <a class="btn btn-primary" href="#explore">Explore</a>
+        </div>
+
+        <p class="hero-footnote">
+          Offline-ready: cached shell, IndexedDB destinations, Local Storage plans, cached currency rates, phrasebook &amp; Ooty PMTiles map (local bounds).
+        </p>
+      </div>
+    </section>
+  </header>
+
+  <main class="page-main">
+    <!-- C & D: Destination Discovery & Destination Details -->
+    <section class="section-block" id="explore" aria-labelledby="exploreHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">DISCOVER</p>
+          <h2 id="exploreHeading">Popular Destinations</h2>
+        </div>
+        <p class="section-note">Saved locally in IndexedDB; unknown destinations use offline category/default imagery.</p>
+      </div>
+
+      <div class="explore-layout">
+        <div id="destinationList" class="cards-grid destination-grid" aria-live="polite"></div>
+
+        <aside class="panel details-panel" id="details" aria-label="Destination Details">
+          <p class="panel-kicker">Destination Details</p>
+          <h2>Destination Details</h2>
+          <p class="muted-copy">Select a destination to see its details.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- E & F: Interactive Map, GPS, Attractions & Nearby Facilities -->
+    <section class="section-block section-alt" id="maps" aria-labelledby="mapsHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">EXPLORE</p>
+          <h2 id="mapsHeading">Interactive Map &amp; Nearby Places</h2>
+        </div>
+        <p class="section-note">Ooty PMTiles renders locally within Ooty bounds; worldwide search, Overpass &amp; routing require internet.</p>
+      </div>
+
+      <div class="panel map-controls-panel">
+        <div class="search-row">
+          <label class="sr-only" for="locationSearch">Search any place in the world</label>
+          <input type="text" id="locationSearch" placeholder="Search any place in the world..." />
+          <button type="button" id="locationSearchBtn" class="btn btn-primary">Search Location</button>
+        </div>
+
+        <div class="gps-row">
+          <button type="button" class="btn btn-secondary" onclick="getCurrentLocation()">Use My Current Location</button>
+          <button type="button" class="btn btn-ghost" onclick="stopGPSTracking()">Stop GPS Tracking</button>
+          <p id="gpsStatus" class="status-pill" role="status" aria-live="polite">Your current location is not detected yet.</p>
+        </div>
+      </div>
+
+      <div class="panel map-stage-panel">
+        <div id="travelMap" class="map-canvas" aria-label="Interactive Travel Map"></div>
+        <p class="map-caption">
+          Map coverage note: Offline PMTiles covers Ooty bounds; outside Ooty without cached tiles, markers and online lookups still work when connected.
+        </p>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Nearby Tourist Attractions</h3>
+            <span class="badge">Attractions</span>
+          </div>
+          <div id="attractionsList" class="cards-grid attractions-grid">
+            <p class="muted-copy">Search a destination to discover nearby attractions.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Nearby Facilities</h3>
+            <div class="inline-controls">
+              <label class="sr-only" for="facilityType">Facility type</label>
+              <select id="facilityType">
+                <option value="food">Restaurants</option>
+                <option value="hotel">Hotels</option>
+                <option value="hospital">Hospitals</option>
+                <option value="pharmacy">Pharmacies</option>
+                <option value="atm">ATMs</option>
+                <option value="transport">Bus &amp; Railway Stations</option>
+              </select>
+              <button type="button" class="btn btn-primary" onclick="loadNearbyFacilities(window.currentLatitude, window.currentLongitude)">
+                Find Nearby Facilities
+              </button>
+            </div>
+          </div>
+          <div id="facilitiesList" class="cards-grid facilities-grid">
+            <p class="muted-copy">Select a facility to discover nearby places.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- H, I, J, K: Favourites, My Trips, Budget Planner & Packing Checklist -->
+    <section class="section-block" id="my-trips" aria-labelledby="tripsHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">EXPERIENCE</p>
+          <h2 id="tripsHeading">My Trips &amp; Saved Collection</h2>
+        </div>
+        <p class="section-note">Persisted in Local Storage for offline access.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>My Favourite Destinations</h3>
+          <span class="badge">Local Storage</span>
+        </div>
+        <div id="favouritesList" class="cards-grid destination-grid">
+          <p class="muted-copy">Your favourite destinations will appear here.</p>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <h3>My Trip Planner</h3>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Start Date</span>
+              <input type="date" id="tripStartDate" />
+            </label>
+            <label class="field">
+              <span>End Date</span>
+              <input type="date" id="tripEndDate" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="calculateTripDuration()">Calculate Trip Duration</button>
+          </div>
+          <p id="tripDuration" class="status-box">Select your trip dates.</p>
+
+          <hr class="divider" />
+
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Destination</span>
+              <input type="text" id="tripDestination" placeholder="Enter destination" />
+            </label>
+            <label class="field">
+              <span>Day Number</span>
+              <input type="number" id="tripDay" min="1" value="1" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="addTripDestination()">Add to Trip</button>
+            <button type="button" class="btn btn-secondary" onclick="completeCurrentTrip()">Mark Trip as Completed</button>
+          </div>
+
+          <div id="tripList" class="trip-list timeline-list">
+            <p class="muted-copy">No destinations added to your trip yet.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Trip Budget Calculator</h3>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Accommodation Cost Per Night (₹)</span>
+              <input type="number" id="hotelCost" min="0" placeholder="Enter hotel cost" />
+            </label>
+            <label class="field">
+              <span>Number of Nights</span>
+              <input type="number" id="hotelNights" min="0" value="1" />
+            </label>
+            <label class="field">
+              <span>Food Cost Per Day (₹)</span>
+              <input type="number" id="foodCost" min="0" placeholder="Enter food cost" />
+            </label>
+            <label class="field">
+              <span>Transportation Cost (₹)</span>
+              <input type="number" id="transportCost" min="0" placeholder="Enter transport cost" />
+            </label>
+            <label class="field field-span">
+              <span>Other Expenses (₹)</span>
+              <input type="number" id="otherCost" min="0" placeholder="Enter other expenses" />
+            </label>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="calculateTripBudget()">Calculate Budget</button>
+          <div id="budgetResult" class="result-box receipt-box">
+            <p class="muted-copy">Your estimated trip budget will appear here.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Smart Packing Checklist</h3>
+            <span id="packingProgress" class="badge">0 items packed.</span>
+          </div>
+          <div class="packing-meter" aria-hidden="true">
+            <div class="packing-meter-fill" id="packingMeterFill"></div>
+          </div>
+          <div class="search-row">
+            <label class="sr-only" for="packingItem">Add packing item</label>
+            <input type="text" id="packingItem" placeholder="Enter an item (e.g. Clothes)" />
+            <button type="button" class="btn btn-primary" onclick="addPackingItem()">Add Item</button>
+          </div>
+          <div id="packingList" class="packing-list">
+            <p class="muted-copy">Your packing checklist is empty.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>My Travel History</h3>
+          <div id="travelHistoryList" class="history-list">
+            <p class="muted-copy">No completed trips yet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- G & L: Weather, Distance/GPS Directions, Currency, Translator & Phrasebook -->
+    <section class="section-block section-alt" id="essentials" aria-labelledby="essentialsHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">ESSENTIALS</p>
+          <h2 id="essentialsHeading">Weather, Routes &amp; Travel Essentials</h2>
+        </div>
+        <p class="section-note">Phrasebook and cached exchange rates work offline; weather, routes &amp; translation need internet.</p>
+      </div>
+
+      <div class="utilities-grid">
+        <div class="panel">
+          <h3>Destination Weather</h3>
+          <div class="search-row">
+            <label class="sr-only" for="weatherLocation">Destination weather</label>
+            <input type="text" id="weatherLocation" placeholder="Enter destination (e.g. Ooty)" />
+            <button type="button" class="btn btn-primary" onclick="getWeather()">Check Weather</button>
+          </div>
+          <div id="weatherResult" class="result-box">
+            <p class="muted-copy">Search a destination to view its weather.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Distance &amp; GPS Directions</h3>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Starting Location</span>
+              <input type="text" id="startLocation" placeholder="Starting location" />
+            </label>
+            <label class="field">
+              <span>Destination</span>
+              <input type="text" id="endLocation" placeholder="Destination" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="calculateDistance()">Calculate Route</button>
+            <button type="button" class="btn btn-secondary" onclick="getDirectionsFromGPS()">Get Directions from My Location</button>
+          </div>
+          <div id="distanceResult" class="result-box">
+            <p class="muted-copy">Enter two locations to calculate your route.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Currency Converter</h3>
+          <div class="form-grid-3">
+            <label class="field">
+              <span>Amount</span>
+              <input type="number" id="amount" value="1" min="0" />
+            </label>
+            <label class="field">
+              <span>From</span>
+              <select id="fromCurrency">
+                <option value="INR">INR - Indian Rupee</option>
+                <option value="USD">USD - US Dollar</option>
+                <option value="EUR">EUR - Euro</option>
+                <option value="GBP">GBP - British Pound</option>
+                <option value="JPY">JPY - Japanese Yen</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>To</span>
+              <select id="toCurrency">
+                <option value="USD">USD - US Dollar</option>
+                <option value="INR">INR - Indian Rupee</option>
+                <option value="EUR">EUR - Euro</option>
+                <option value="GBP">GBP - British Pound</option>
+                <option value="JPY">JPY - Japanese Yen</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" id="convertBtn" class="btn btn-primary">Convert Currency</button>
+          <div id="conversionResult" class="result-box">Your result will appear here</div>
+          <p id="rateStatus" class="status-line">Exchange rate status will appear here.</p>
+        </div>
+
+        <div class="panel">
+          <h3>Travel Language Translator</h3>
+          <label class="field">
+            <span>Text to Translate</span>
+            <textarea id="translateInput" rows="3" placeholder="Enter text to translate..."></textarea>
+          </label>
+          <div class="inline-controls">
+            <label class="sr-only" for="targetLanguage">Target language</label>
+            <select id="targetLanguage">
+              <option value="ta">Tamil</option>
+              <option value="hi">Hindi</option>
+              <option value="ml">Malayalam</option>
+              <option value="te">Telugu</option>
+              <option value="kn">Kannada</option>
+              <option value="fr">French</option>
+              <option value="es">Spanish</option>
+            </select>
+            <button type="button" class="btn btn-primary" onclick="translateText()">Translate</button>
+          </div>
+          <div id="translationResult" class="result-box">
+            <p class="muted-copy">Your translation will appear here.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Offline Travel Phrasebook</h3>
+          <span class="badge">English · Tamil · Hindi (Offline)</span>
+        </div>
+        <div id="phrasebookList" class="phrase-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- M: Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>TravelMate – Offline Tourist Guide</strong>
+        <p class="footer-tagline">Your travel companion, even offline.</p>
+        <p class="footer-copy">
+          Editorial offline-first travel companion built with HTML5, CSS3, JavaScript, IndexedDB, Local Storage, Service Worker caching, and Leaflet + PMTiles.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="#home">Home</a>
+        <a href="#explore">Explore</a>
+        <a href="#maps">Maps</a>
+        <a href="#my-trips">My Trips</a>
+        <a href="#essentials">Essentials</a>
+      </div>
+      <p class="copyright">TravelMate © 2026 | Explore without limits</p>
     </div>
+  </footer>
 
-    <div class="trip-input">
-        <h3>📍 Add Destinations</h3>
+  <script src="./database.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js"></script>
+  <script src="./app.js"></script>
+  <script>
+    function toggleMobileNav() {
+      const links = document.getElementById("navLinks");
+      const btn = document.querySelector(".nav-toggle");
+      if (!links || !btn) return;
+      const open = links.classList.toggle("is-open");
+      btn.setAttribute("aria-expanded", String(open));
+    }
 
-        <input
-            type="text"
-            id="tripDestination"
-            placeholder="Enter destination"
-        >
+    function updateNetStatus() {
+      const el = document.getElementById("netStatus");
+      if (!el) return;
+      const online = navigator.onLine;
+      el.textContent = online ? "Online" : "Offline";
+      el.classList.toggle("is-offline", !online);
+    }
 
-        <input
-            type="number"
-            id="tripDay"
-            placeholder="Day number"
-            min="1"
-            value="1"
-        >
+    function syncActiveNav() {
+      const sections = ["home", "explore", "maps", "my-trips", "essentials"];
+      const links = document.querySelectorAll(".nav-links a");
+      let current = "home";
+      sections.forEach(id => {
+        const sec = document.getElementById(id);
+        if (sec && sec.getBoundingClientRect().top <= 160) current = id;
+      });
+      links.forEach(a => a.classList.toggle("is-active", a.getAttribute("href") === "#" + current));
+    }
 
-        <button onclick="addTripDestination()">
-            Add to Trip
-        </button>
-    </div>
+    function syncPackingMeter() {
+      const text = document.getElementById("packingProgress")?.textContent || "";
+      const fill = document.getElementById("packingMeterFill");
+      const match = text.match(/\((\d+)%\)/);
+      if (fill) fill.style.width = (match ? Number(match[1]) : 0) + "%";
+    }
 
-    <div id="tripList">
-        <p>No destinations added to your trip yet.</p>
-    </div>
-    <button onclick="completeCurrentTrip()">
-    ✅ Mark Trip as Completed
-</button>
-</section>
-
-<section class="history-section">
-    <h2>🕒 My Travel History</h2>
-    <p>View your previously completed trips.</p>
-
-    <div id="travelHistoryList">
-        <p>No completed trips yet.</p>
-    </div>
-</section>
-
-<section class="budget-section">
-    <h2>💰 Trip Budget Calculator</h2>
-    <p>Estimate your travel expenses before starting your trip.</p>
-
-    <div class="budget-inputs">
-
-        <label>Accommodation Cost Per Night (₹)</label>
-        <input
-            type="number"
-            id="hotelCost"
-            placeholder="Enter hotel cost"
-            min="0"
-        >
-
-        <label>Number of Nights</label>
-        <input
-            type="number"
-            id="hotelNights"
-            placeholder="Enter number of nights"
-            min="0"
-            value="1"
-        >
-
-        <label>Food Cost Per Day (₹)</label>
-        <input
-            type="number"
-            id="foodCost"
-            placeholder="Enter food cost"
-            min="0"
-        >
-
-        <label>Transportation Cost (₹)</label>
-        <input
-            type="number"
-            id="transportCost"
-            placeholder="Enter transport cost"
-            min="0"
-        >
-
-        <label>Other Expenses (₹)</label>
-        <input
-            type="number"
-            id="otherCost"
-            placeholder="Enter other expenses"
-            min="0"
-        >
-
-        <button onclick="calculateTripBudget()">
-            Calculate Budget
-        </button>
-
-    </div>
-
-    <div id="budgetResult">
-        <p>Your estimated trip budget will appear here.</p>
-    </div>
-</section>
-
-<section class="packing-section">
-    <h2>🎒 Smart Packing Checklist</h2>
-    <p>Prepare your travel essentials before starting your journey.</p>
-
-    <div class="packing-input">
-        <input
-            type="text"
-            id="packingItem"
-            placeholder="Enter an item (e.g. Clothes)"
-        >
-
-        <button onclick="addPackingItem()">
-            Add Item
-        </button>
-    </div>
-
-    <div id="packingList">
-        <p>Your packing checklist is empty.</p>
-    </div>
-
-    <div id="packingProgress">
-        0 items packed.
-    </div>
-</section>
-
-
-
-         <!-- Language Translator -->
-<section class="translator-section">
-    <h2>🌐 Travel Language Translator</h2>
-    <p>Translate words and sentences while travelling.</p>
-
-    <textarea id="translateInput"
-        placeholder="Enter text to translate..."></textarea>
-
-    <select id="targetLanguage">
-        <option value="ta">Tamil</option>
-        <option value="hi">Hindi</option>
-        <option value="ml">Malayalam</option>
-        <option value="te">Telugu</option>
-        <option value="kn">Kannada</option>
-        <option value="fr">French</option>
-        <option value="es">Spanish</option>
-    </select>
-    <!-- Offline Travel Phrasebook -->
-<section class="phrasebook-section">
-    <h2>📖 Offline Travel Phrasebook</h2>
-    <p>Useful travel phrases available without internet.</p>
-
-    <div id="phrasebookList"></div>
-</section>
-
-    <button onclick="translateText()">Translate</button>
-
-    <div id="translationResult">
-        <p>Your translation will appear here.</p>
-    </div>
-</section>     
-      <div class="location-search">
-    <input
-        type="text"
-        id="locationSearch"
-        placeholder="Search any place in the world..."
-    >
-
-    <button id="locationSearchBtn">
-        Search Location
-    </button>
-</div>
-<div class="gps-controls">
-    <button onclick="getCurrentLocation()">
-        📍 Use My Current Location
-    </button>
-
-    <button onclick="stopGPSTracking()">
-        ⏹ Stop GPS Tracking
-    </button>
-</div>
-
-<p id="gpsStatus">Your current location is not detected yet.</p>
-    <div id="travelMap"></div>
-</section>
-
-    </main>
-
-    
-<section class="currency-section">
-    <h2>💱 Offline Currency Converter</h2>
-    <p>Convert currencies even without internet!</p>
-
-    <div class="converter-box">
-        <label>Amount</label>
-        <input type="number" id="amount" placeholder="Enter amount" value="1">
-
-        <label>From</label>
-        <select id="fromCurrency">
-            <option value="INR">INR - Indian Rupee</option>
-            <option value="USD">USD - US Dollar</option>
-            <option value="EUR">EUR - Euro</option>
-            <option value="GBP">GBP - British Pound</option>
-            <option value="JPY">JPY - Japanese Yen</option>
-        </select>
-
-        <label>To</label>
-        <select id="toCurrency">
-            <option value="USD">USD - US Dollar</option>
-            <option value="INR">INR - Indian Rupee</option>
-            <option value="EUR">EUR - Euro</option>
-            <option value="GBP">GBP - British Pound</option>
-            <option value="JPY">JPY - Japanese Yen</option>
-        </select>
-
-        <button id="convertBtn">Convert Currency</button>
-
-        <h3 id="conversionResult">Your result will appear here</h3>
-        <p id="rateStatus">Exchange rate status will appear here.</p>
-    </div>
-</section>
-<footer>
-        <p>TravelMate © 2026 | Explore without limits</p>
-    </footer>
-
-    
-<script src="database.js"></script>
-
-<!-- Leaflet Map Library -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script> 
-<script src="https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js"></script>
-<script src="app.js"></script>
-
+    window.addEventListener("online", updateNetStatus);
+    window.addEventListener("offline", updateNetStatus);
+    window.addEventListener("scroll", syncActiveNav, { passive: true });
+    document.addEventListener("DOMContentLoaded", () => {
+      updateNetStatus();
+      syncActiveNav();
+      const packingList = document.getElementById("packingList");
+      if (packingList && window.MutationObserver) {
+        new MutationObserver(syncPackingMeter).observe(packingList, { childList: true, subtree: true });
+      }
+      syncPackingMeter();
+    });
+  </script>
 </body>
 </html>
