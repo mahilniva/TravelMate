@@ -1,4 +1,4 @@
-const CACHE_NAME = "travelmate-v8";
+const CACHE_NAME = "travelmate-v11"; // Changed from v10 to v11
 const MAP_CACHE_NAME = "travelmate-map-tiles-v2";
 
 const APP_FILES = [
@@ -6,6 +6,10 @@ const APP_FILES = [
   "./index.html",
   "./style.css",
   "./app.js",
+  "./phase2.js",
+  "./phase3.js",
+  "./phase4.js", // Add this line
+  "./manifest.json", // Add this line
   "./database.js",
   "./images/hero.jpg",
   "./images/ooty.jpg",

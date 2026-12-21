@@ -2367,8 +2367,7 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
       if (key.includes(name)) return encodeURI(path);
     }
 
-    const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    return slug ? encodeURI(`./images/${slug}.jpg`) : "";
+    return "";
   }
 
   function applyPhotosToContainer(containerId) {

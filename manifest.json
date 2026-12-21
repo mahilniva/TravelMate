@@ -1,0 +1,25 @@
+{
+  "name": "TravelMate – Offline Tourist Guide",
+  "short_name": "TravelMate",
+  "description": "Your travel companion, even offline. Discovery, maps, GPS, trip planning, budgets, memories, and safety essentials.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ECE9E0",
+  "theme_color": "#1B4D38",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
