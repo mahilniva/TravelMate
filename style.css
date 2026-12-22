@@ -3029,3 +3029,57 @@ select:-webkit-autofill {
     flex: 0 0 240px;
   }
 }
+/* === FIX: Constrain horizontal shelves inside CSS Grid so scroll & arrows work === */
+.explore-layout {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.shelf-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 22px;
+}
+
+#destinationList.destination-grid,
+#packingList.packing-lanes {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 1rem;
+  cursor: grab;
+}
+
+#destinationList.destination-grid:active,
+#packingList.packing-lanes:active {
+  cursor: grabbing;
+}
+
+.shelf-arrow {
+  z-index: 40;
+}
+.shelf-arrow-left  { left: 2px; }
+.shelf-arrow-right { right: 2px; }
+
+/* Keep arrows visible on smaller screens too (easy to tap) */
+@media (max-width: 640px) {
+  .shelf-wrap {
+    padding: 0;
+  }
+  .shelf-arrow {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    font-size: 1.3rem;
+  }
+  .shelf-arrow-left  { left: 4px; }
+  .shelf-arrow-right { right: 4px; }
+}

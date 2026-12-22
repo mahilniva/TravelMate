@@ -1,4 +1,4 @@
-const CACHE_NAME = "travelmate-v14";
+const CACHE_NAME = "travelmate-v15";
 const MAP_CACHE_NAME = "travelmate-map-tiles-v2";
 const MEDIA_CACHE_NAME = "travelmate-media-v1";
 

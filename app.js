@@ -2697,3 +2697,48 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), { skipScroll: 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();
+// Ensure Popular Destinations & Packing arrows update + support click-drag scrolling
+(function enhanceHorizontalShelves() {
+  function enableDragScroll(el) {
+    if (!el || el.dataset.tmDragReady) return;
+    el.dataset.tmDragReady = "1";
+    let isDown = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button, a, input, label, select")) return;
+      isDown = true;
+      startX = e.pageX;
+      startScrollLeft = el.scrollLeft;
+    });
+
+    window.addEventListener("pointerup", () => {
+      isDown = false;
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (!isDown) return;
+      const walk = (e.pageX - startX) * 1.25;
+      el.scrollLeft = startScrollLeft - walk;
+    });
+  }
+
+  function refreshShelves() {
+    const destShelf = document.getElementById("destinationList");
+    const packShelf = document.getElementById("packingList");
+    enableDragScroll(destShelf);
+    enableDragScroll(packShelf);
+    if (typeof updateDestShelfArrows === "function") updateDestShelfArrows();
+  }
+
+  window.addEventListener("load", () => setTimeout(refreshShelves, 200));
+  document.addEventListener("DOMContentLoaded", () => {
+    refreshShelves();
+    const destShelf = document.getElementById("destinationList");
+    if (destShelf && window.MutationObserver) {
+      new MutationObserver(() => setTimeout(refreshShelves, 60))
+        .observe(destShelf, { childList: true });
+    }
+  });
+})();
