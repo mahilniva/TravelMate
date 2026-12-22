@@ -2295,3 +2295,206 @@ select:-webkit-autofill {
 .p4-stat-row:last-child {
   border-bottom: 0;
 }
+/* === PHASE 5: Smart Assistant, Stats, Cost Insights, Badges & Backup === */
+.p5-hub-panel {
+  border-top: 3.5px solid var(--accent-emerald);
+}
+
+.p5-days-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.9rem;
+}
+
+.p5-day-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+}
+
+.p5-day-card strong {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  color: var(--brand-forest);
+}
+
+[data-theme="dark"] .p5-day-card strong {
+  color: #6AF0AE;
+}
+
+.p5-day-card ul {
+  margin: 0.45rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.84rem;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.p5-day-card li span {
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.p5-plan-header {
+  margin-top: 0.95rem;
+}
+
+.p5-plan-header h4 {
+  margin: 0.15rem 0;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+}
+
+.p5-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 0.75rem;
+}
+
+.p5-stat-tile {
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  padding: 0.88rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.p5-stat-tile span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+}
+
+.p5-stat-tile strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+}
+
+.p5-cost-chart {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.p5-cost-row {
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-md);
+  padding: 0.8rem 0.95rem;
+}
+
+.p5-cost-title {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.84rem;
+}
+
+.p5-cost-title span {
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.p5-cost-bars {
+  display: grid;
+  gap: 0.32rem;
+}
+
+.p5-cost-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.p5-cost-track span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.p5-cost-track .is-est,
+.p5-legend .is-est {
+  background: var(--accent-sky);
+}
+
+.p5-cost-track .is-act,
+.p5-legend .is-act {
+  background: var(--accent-coral);
+}
+
+.p5-legend {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+}
+
+.p5-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+.p5-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 0.7rem;
+}
+
+.p5-badge-card {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.78rem 0.9rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--surface-border);
+  background: var(--surface-subtle);
+  opacity: 0.52;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.p5-badge-card.is-unlocked {
+  opacity: 1;
+  border-color: var(--accent-emerald);
+  box-shadow: 0 4px 14px rgba(23, 158, 94, 0.14);
+}
+
+.p5-badge-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.p5-badge-card.is-unlocked .p5-badge-icon {
+  background: var(--brand-forest);
+  color: #FFFFFF;
+}
+
+.p5-badge-card strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--ink-primary);
+}
+
+.p5-badge-card small {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}

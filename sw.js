@@ -1,4 +1,4 @@
-const CACHE_NAME = "travelmate-v11"; // Changed from v10 to v11
+const CACHE_NAME = "travelmate-v13";
 const MAP_CACHE_NAME = "travelmate-map-tiles-v2";
 
 const APP_FILES = [
@@ -8,8 +8,11 @@ const APP_FILES = [
   "./app.js",
   "./phase2.js",
   "./phase3.js",
-  "./phase4.js", // Add this line
-  "./manifest.json", // Add this line
+  "./phase4.js",
+  "./phase5.js",
+  "./manifest.json",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
   "./database.js",
   "./images/hero.jpg",
   "./images/ooty.jpg",
@@ -18,7 +21,7 @@ const APP_FILES = [
   "./images/eiffel.jpg",
   "./images/colosseum.jpg",
   "./images/burj-khalifa.jpg",
-  encodeURI("./images/taj mahal.jpg")
+  "./images/taj-mahal.jpg"
 ];
 
 const CDN_FILES = [

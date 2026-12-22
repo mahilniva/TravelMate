@@ -2356,7 +2356,7 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
     kodaikanal: "./images/kodaikanal.jpg",
     "mysore palace": "./images/mysore-palace.jpg",
     ooty: "./images/ooty.jpg",
-    "taj mahal": "./images/taj mahal.jpg"
+    "taj mahal": "./images/taj-mahal.jpg"
   };
 
   function resolvePhotoSrc(title) {

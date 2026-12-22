@@ -734,6 +734,133 @@
           </div>
         </div>
       </div>
+      <!-- PHASE 5: Smart Assistant, Stats & Insights, Profile & Backup -->
+      <div class="panel p5-hub-panel" data-tm-page="favourites">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">ASSISTANT, INSIGHTS &amp; SETTINGS</p>
+            <h3>Smart Planner, Stats &amp; Backup</h3>
+          </div>
+          <span class="badge">Offline Ready</span>
+        </div>
+
+        <div class="p3-sub-nav" id="p5SubNav" role="tablist" aria-label="Smart features and settings">
+          <button type="button" class="p2-pill is-active" data-p5-tab="assistant" onclick="p5SwitchSubTab('assistant')">Smart Assistant</button>
+          <button type="button" class="p2-pill" data-p5-tab="stats" onclick="p5SwitchSubTab('stats')">Stats &amp; Badges</button>
+          <button type="button" class="p2-pill" data-p5-tab="settings" onclick="p5SwitchSubTab('settings')">Profile &amp; Backup</button>
+        </div>
+
+        <!-- Sub-Tab 1: Smart Travel Assistant -->
+        <div data-p5-pane="assistant">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Destination</span>
+              <input type="text" id="p5AstDest" placeholder="e.g. Ooty, Taj Mahal, Eiffel Tower" />
+            </label>
+            <label class="field">
+              <span>Duration (Days)</span>
+              <input type="number" id="p5AstDays" min="1" max="7" value="3" />
+            </label>
+            <label class="field">
+              <span>Budget Style</span>
+              <select id="p5AstBudget">
+                <option value="budget">Budget (₹1,500–₹2,800/day)</option>
+                <option value="moderate" selected>Moderate (₹3,500–₹6,000/day)</option>
+                <option value="premium">Premium (₹8,000–₹14,000/day)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Travel Interest</span>
+              <select id="p5AstInterest">
+                <option value="nature">Relaxed &amp; Nature</option>
+                <option value="heritage">Heritage &amp; Culture</option>
+                <option value="food">Food &amp; Shopping</option>
+                <option value="adventure">Adventure &amp; Views</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="p5GenerateItinerary()">Generate Itinerary</button>
+            <button type="button" id="p5AstSaveBtn" class="btn btn-secondary tm-page-hidden" onclick="p5SaveAssistantTrip()">Save as Trip</button>
+            <button type="button" id="p5AstShareBtn" class="btn btn-ghost tm-page-hidden" onclick="p5ShareAssistantPlan()">Share Plan</button>
+          </div>
+          <div id="p5AstOutput" class="p5-ast-output">
+            <p class="muted-copy" style="margin-top:0.85rem;">Enter a destination and tap <strong>Generate Itinerary</strong> for a ready day-wise travel template.</p>
+          </div>
+        </div>
+
+        <!-- Sub-Tab 2: Stats, Trip Cost Insights & Badges -->
+        <div data-p5-pane="stats" class="tm-page-hidden">
+          <div id="p5StatsGrid" class="p5-stats-grid"></div>
+          <hr class="divider" />
+          <div class="panel-head" style="margin-bottom:0.5rem;">
+            <h4>Trip Cost Insights (Estimated vs. Actual)</h4>
+            <button type="button" class="btn btn-ghost" onclick="p5RefreshStats()">Refresh</button>
+          </div>
+          <div id="p5CostChart" class="p5-cost-chart"></div>
+          <hr class="divider" />
+          <h4>Achievement Badges</h4>
+          <div id="p5BadgesGrid" class="p5-badges-grid"></div>
+        </div>
+
+        <!-- Sub-Tab 3: Profile, Preferences & Backup/Restore -->
+        <div data-p5-pane="settings" class="tm-page-hidden">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Your Name</span>
+              <input type="text" id="p5ProfName" placeholder="e.g. Alex" />
+            </label>
+            <label class="field">
+              <span>Home City</span>
+              <input type="text" id="p5ProfHome" placeholder="e.g. Chennai" />
+            </label>
+            <label class="field">
+              <span>Preferred Currency</span>
+              <select id="p5ProfCurrency">
+                <option value="INR">INR - Indian Rupee</option>
+                <option value="USD">USD - US Dollar</option>
+                <option value="EUR">EUR - Euro</option>
+                <option value="GBP">GBP - British Pound</option>
+                <option value="JPY">JPY - Japanese Yen</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Default Translation Language</span>
+              <select id="p5ProfLang">
+                <option value="ta">Tamil</option>
+                <option value="hi">Hindi</option>
+                <option value="ml">Malayalam</option>
+                <option value="te">Telugu</option>
+                <option value="kn">Kannada</option>
+                <option value="fr">French</option>
+                <option value="es">Spanish</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="p5SaveProfile()">Save Profile</button>
+            <button type="button" class="btn btn-ghost" onclick="toggleTravelMateTheme()">Switch Light / Dark Theme</button>
+          </div>
+
+          <hr class="divider" />
+          <h4>Full Backup &amp; Restore (JSON)</h4>
+          <label class="p4-consent-row">
+            <input type="checkbox" id="p5BackupIncludePhotos" checked />
+            <span>Include saved photos in backup file (uncheck for a smaller file)</span>
+          </label>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="p5ExportBackup()">Export Backup (.json)</button>
+          </div>
+          <div class="search-row" style="margin-top:0.85rem;">
+            <input type="file" id="p5RestoreFile" accept="application/json,.json" />
+            <button type="button" class="btn btn-secondary" onclick="p5RestoreBackup()">Restore Backup</button>
+          </div>
+          <p id="p5BackupStatus" class="muted-copy" style="margin-top:0.5rem;"></p>
+
+          <hr class="divider" />
+          <button type="button" class="btn btn-ghost" style="color:var(--accent-coral);" onclick="p5ResetAllData()">Reset All Local Data</button>
+        </div>
+      </div>
     </section>
 
     <!-- PAGE 6: Tools -->
@@ -1113,6 +1240,7 @@
   </div>
   <script src="./phase3.js"></script> 
   <script src="./phase4.js"></script>
+  <script src="./phase5.js"></script>
   <script>
     function toggleMobileNav() {
       const links = document.getElementById("navLinks");
