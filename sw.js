@@ -1,5 +1,6 @@
-const CACHE_NAME = "travelmate-v13";
+const CACHE_NAME = "travelmate-v14";
 const MAP_CACHE_NAME = "travelmate-map-tiles-v2";
+const MEDIA_CACHE_NAME = "travelmate-media-v1";
 
 const APP_FILES = [
   "./",
@@ -39,8 +40,14 @@ const STATIC_CDN_HOSTS = [
   "fonts.gstatic.com"
 ];
 
-function isStaticCdnRequest(url) {
-  return STATIC_CDN_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith("." + host));
+const MEDIA_HOSTS = [
+  "upload.wikimedia.org"
+];
+
+const PRESERVED_CACHES = [CACHE_NAME, MAP_CACHE_NAME, MEDIA_CACHE_NAME];
+
+function matchesHost(url, hosts) {
+  return hosts.some((host) => url.hostname === host || url.hostname.endsWith("." + host));
 }
 
 // Install and cache app shell, images, CDN assets, and offline map archive
@@ -67,7 +74,7 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
-// Activate service worker and remove stale caches (keeps MAP_CACHE_NAME)
+// Activate service worker and remove stale caches (keeps map + fetched media caches)
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -75,7 +82,7 @@ self.addEventListener("activate", (event) => {
       .then((cacheNames) =>
         Promise.all(
           cacheNames
-            .filter((name) => name !== CACHE_NAME && name !== MAP_CACHE_NAME)
+            .filter((name) => !PRESERVED_CACHES.includes(name))
             .map((name) => caches.delete(name))
         )
       )
@@ -83,7 +90,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Serve app files, images, CDN libraries, tiles, and offline PMTiles archive
+// Serve app files, fetched media, map tiles, and offline PMTiles archive
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
@@ -96,10 +103,7 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         const cache = await caches.open(MAP_CACHE_NAME);
         const cachedArchive = await cache.match(archiveURL);
-
-        if (!cachedArchive) {
-          return fetch(event.request);
-        }
+        if (!cachedArchive) return fetch(event.request);
 
         const range = event.request.headers.get("Range");
         if (!range) return cachedArchive;
@@ -107,16 +111,10 @@ self.addEventListener("fetch", (event) => {
         const archiveBytes = await cachedArchive.arrayBuffer();
         const totalSize = archiveBytes.byteLength;
         const match = range.match(/^bytes=(\d+)-(\d*)$/);
-
-        if (!match) {
-          return new Response(null, { status: 416 });
-        }
+        if (!match) return new Response(null, { status: 416 });
 
         const start = Number(match[1]);
-        const end = match[2]
-          ? Math.min(Number(match[2]), totalSize - 1)
-          : totalSize - 1;
-
+        const end = match[2] ? Math.min(Number(match[2]), totalSize - 1) : totalSize - 1;
         if (start >= totalSize || start > end) {
           return new Response(null, {
             status: 416,
@@ -140,7 +138,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache OpenStreetMap raster tiles if requested
+  // Cache OpenStreetMap raster tiles
   if (url.hostname.endsWith("tile.openstreetmap.org")) {
     event.respondWith(
       caches.open(MAP_CACHE_NAME).then(async (cache) => {
@@ -161,9 +159,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for same-origin files & static CDN libraries/fonts
+  // Persist fetched destination & attraction photos in dedicated media cache
+  if (matchesHost(url, MEDIA_HOSTS)) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) return cached;
+
+        try {
+          const response = await fetch(event.request);
+          if (response.ok || response.type === "opaque") {
+            await cache.put(event.request, response.clone());
+          }
+          return response;
+        } catch (_) {
+          return new Response("", { status: 504 });
+        }
+      })
+    );
+    return;
+  }
+
+  // Cache-first for same-origin app shell & static CDN libraries/fonts
   const isSameOrigin = url.origin === self.location.origin;
-  const isStaticCdn = isStaticCdnRequest(url);
+  const isStaticCdn = matchesHost(url, STATIC_CDN_HOSTS);
 
   if (isSameOrigin || isStaticCdn) {
     event.respondWith(
@@ -180,14 +199,13 @@ self.addEventListener("fetch", (event) => {
             const cache = await caches.open(CACHE_NAME);
             await cache.put(event.request, networkResponse.clone());
           }
-
           return networkResponse;
         } catch (_) {
           if (event.request.mode === "navigate") {
             return caches.match("./index.html");
           }
           if (event.request.destination === "image") {
-            return caches.match("./images/hero.jpg");
+            return new Response("", { status: 503 });
           }
           return new Response("Offline", { status: 503 });
         }

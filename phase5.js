@@ -224,7 +224,7 @@
     try {
       await saveRecord("trips", record);
       if (typeof window.p3RefreshAll === "function") window.p3RefreshAll();
-      toast(`Saved "${record.title}" to Plan Trip! Refresh Saved Trips to edit.`);
+      toast(`Saved "${record.title}" to Expenses → Saved Trips Manager!`);
     } catch (_) {
       toast("Could not save trip right now.");
     }
@@ -535,7 +535,7 @@
   function bootPhase5() {
     loadProfileForm();
     document.addEventListener("click", (e) => {
-      if (e.target.closest('[data-tm-tab="favourites"]') && activeSubTab === "stats") {
+      if (e.target.closest('[data-tm-tab="assistant"]') && activeSubTab === "stats") {
         setTimeout(renderStatsAndInsights, 120);
       }
     });

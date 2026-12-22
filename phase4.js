@@ -629,8 +629,9 @@
       if (lastSun) renderSavedSunInfo(lastSun, true);
     } catch (_) {}
 
-    document.addEventListener("click", (e) => {
-      if (e.target.closest('[data-tm-tab="tools"]') && activeSubTab === "offline") {
+    document.addEventListener("click", (e) => 
+      if (e.target.closest('[data-tm-tab="assistant"]') && activeSubTab === "offline") {
+      {
         setTimeout(refreshOfflineManager, 120);
       }
     });

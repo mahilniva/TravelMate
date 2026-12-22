@@ -2,6 +2,7 @@ let destinations = [];
 let map = null;
 let touristPlaces = [];
 let activeDestinationMarker = null;
+let savedOnlyFilter = false;
 
 // Map layer globals
 const OOTY_BOUNDS = window.L ? L.latLngBounds([11.30, 76.55], [11.55, 76.85]) : null;
@@ -12,11 +13,21 @@ let searchMarkersGroup = null;
 let poiMarkersGroup = null;
 let mapResizeObserver = null;
 
+// Track active requests & caches
+let facilitiesAbortController = null;
+let facilitiesDebounceTimer = null;
+let lastAttrCoords = null;
+let lastAttrPlace = "";
+const photoFetchInFlight = new Map();
+
 // Connect HTML elements
 const destinationList = document.getElementById("destinationList");
 const searchInput = document.getElementById("searchInput");
 const details = document.getElementById("details");
 
+// ------------------------------------------------------------
+// Helpers & Text Sanitization (never leak "unlisted", "null", etc.)
+// ------------------------------------------------------------
 function escapeHtml(value = "") {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -26,18 +37,102 @@ function escapeHtml(value = "") {
     .replace(/'/g, "&#39;");
 }
 
-function makeOfflineArtwork(label = "Destination") {
-  const clean = String(label || "Destination")
-    .replace(/[<>&"]/g, "")
-    .slice(0, 32);
+function sanitizeUiLabel(value, fallback = "") {
+  const raw = String(value ?? "").trim();
+  if (!raw) return fallback;
+  if (/^(unlisted|unnamed|unnamed facility|unknown|n\/a|null|undefined|information not available)$/i.test(raw)) {
+    return fallback;
+  }
+  return raw;
+}
+
+function sanitizePlaceTitle(tags = {}, fallbackLabel = "Nearby Place") {
+  const candidate =
+    tags.name ||
+    tags["name:en"] ||
+    tags.brand ||
+    tags.operator ||
+    (tags["addr:street"] ? `${fallbackLabel} · ${tags["addr:street"]}` : "");
+  return sanitizeUiLabel(candidate, fallbackLabel);
+}
+
+// Neutral minimal offline photo placeholder (never a solid green slab)
+function makeMinimalOfflinePlaceholder(label = "Place") {
+  const clean = sanitizeUiLabel(label, "Destination").replace(/[<>&"]/g, "").slice(0, 28);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380">
-    <rect width="640" height="380" fill="#1E4D3A"/>
-    <rect x="22" y="22" width="596" height="336" rx="22" fill="none" stroke="#DDD0BC" stroke-opacity="0.45"/>
-    <text x="320" y="182" text-anchor="middle" fill="#F5F1E8" font-family="Georgia, serif" font-size="30">${clean}</text>
-    <text x="320" y="220" text-anchor="middle" fill="#E0A22B" font-family="sans-serif" font-size="13" letter-spacing="3">TRAVELMATE</text>
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#E6E2D8"/>
+        <stop offset="100%" stop-color="#D4CFC3"/>
+      </linearGradient>
+    </defs>
+    <rect width="640" height="380" fill="url(#g)"/>
+    <g transform="translate(320 156)" fill="none" stroke="#6E756F" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 30s-18-16-18-30a18 18 0 0 1 36 0c0 14-18 30-18 30z"/>
+      <circle cx="0" cy="0" r="6"/>
+    </g>
+    <text x="320" y="222" text-anchor="middle" fill="#464E48" font-family="sans-serif" font-size="22" font-weight="600">${clean}</text>
+    <text x="320" y="250" text-anchor="middle" fill="#6E756F" font-family="sans-serif" font-size="13">Photo available when online</text>
   </svg>`;
   return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
 }
+
+function getFavouritesList() {
+  try {
+    return JSON.parse(localStorage.getItem("travelMateFavourites")) || [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function isPlaceFavourited(placeName) {
+  const target = String(placeName || "").trim().toLowerCase();
+  return getFavouritesList().some((n) => String(n).trim().toLowerCase() === target);
+}
+
+function syncFavCounters() {
+  const count = getFavouritesList().length;
+  const navCount = document.getElementById("navFavCount");
+  const filterCount = document.getElementById("savedFilterCount");
+  const bentoFavVal = document.getElementById("bentoFavValue");
+  const navBtn = document.getElementById("navFavFilterBtn");
+  const pillBtn = document.getElementById("savedOnlyToggleBtn");
+
+  if (navCount) navCount.textContent = String(count);
+  if (filterCount) filterCount.textContent = String(count);
+  if (bentoFavVal) bentoFavVal.textContent = String(count);
+
+  if (navBtn) {
+    navBtn.classList.toggle("is-active", savedOnlyFilter);
+    navBtn.setAttribute("aria-pressed", String(savedOnlyFilter));
+  }
+  if (pillBtn) {
+    pillBtn.classList.toggle("is-active", savedOnlyFilter);
+    pillBtn.setAttribute("aria-pressed", String(savedOnlyFilter));
+    pillBtn.innerHTML = `${savedOnlyFilter ? "♥" : "♡"} Saved Only (<span id="savedFilterCount">${count}</span>)`;
+  }
+}
+
+function toggleSavedOnlyFilter(jumpToExplore = false) {
+  savedOnlyFilter = !savedOnlyFilter;
+  if (jumpToExplore && currentTravelMatePage !== "explore") {
+    savedOnlyFilter = true;
+    switchTravelMatePage("explore", { skipScroll: true });
+    setTimeout(() => {
+      document.getElementById("exploreHeading")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 90);
+  }
+  syncFavCounters();
+  if (searchInput) {
+    searchInput.dispatchEvent(new Event("input"));
+  } else {
+    displayDestinations(destinations);
+  }
+  if (savedOnlyFilter) {
+    window.showToast?.(`Showing saved favourites (${getFavouritesList().length})`);
+  }
+}
+window.toggleSavedOnlyFilter = toggleSavedOnlyFilter;
 
 // ------------------------------------------------------------
 // Light / Dark Theme Switcher
@@ -70,19 +165,15 @@ function toggleTravelMateTheme() {
   const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
   applyTravelMateTheme(current === "dark" ? "light" : "dark");
 }
-
 window.toggleTravelMateTheme = toggleTravelMateTheme;
 
 document.addEventListener("DOMContentLoaded", () => {
-  const initialTheme = document.documentElement.getAttribute("data-theme") || "light";
-  applyTravelMateTheme(initialTheme);
-
-  const btn = document.getElementById("themeToggleBtn");
-  if (btn) btn.addEventListener("click", toggleTravelMateTheme);
+  applyTravelMateTheme(document.documentElement.getAttribute("data-theme") || "light");
+  document.getElementById("themeToggleBtn")?.addEventListener("click", toggleTravelMateTheme);
 });
 
 // ------------------------------------------------------------
-// Live Bento Dashboard Widget Sync
+// Live Bento Dashboard Sync
 // ------------------------------------------------------------
 function updateBentoWidgets() {
   try {
@@ -91,10 +182,8 @@ function updateBentoWidgets() {
     const savedBudget = JSON.parse(localStorage.getItem("travelMateBudget"));
     if (budgetEl) {
       if (savedBudget && Number.isFinite(Number(savedBudget.total))) {
-        budgetEl.textContent = "₹" + Number(savedBudget.total).toLocaleString("en-IN", {
-          maximumFractionDigits: 0
-        });
-        if (budgetSubEl) budgetSubEl.textContent = "Estimated total saved on device";
+        budgetEl.textContent = "₹" + Number(savedBudget.total).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+        if (budgetSubEl) budgetSubEl.textContent = "Estimated total saved";
       } else {
         budgetEl.textContent = "₹0";
         if (budgetSubEl) budgetSubEl.textContent = "Stay, food & travel";
@@ -109,10 +198,9 @@ function updateBentoWidgets() {
       if (savedDates && savedDates.totalDays) {
         tripEl.textContent = `${savedDates.totalDays} Day${savedDates.totalDays === 1 ? "" : "s"}`;
         if (tripSubEl) {
-          tripSubEl.textContent =
-            tripPlaces.length > 0
-              ? `${tripPlaces.length} stop${tripPlaces.length === 1 ? "" : "s"} · ${savedDates.startDate}`
-              : `${savedDates.startDate} to ${savedDates.endDate}`;
+          tripSubEl.textContent = tripPlaces.length > 0
+            ? `${tripPlaces.length} stop${tripPlaces.length === 1 ? "" : "s"} · ${savedDates.startDate}`
+            : `${savedDates.startDate} to ${savedDates.endDate}`;
         }
       } else if (tripPlaces.length > 0) {
         tripEl.textContent = `${tripPlaces.length} Stop${tripPlaces.length === 1 ? "" : "s"}`;
@@ -134,11 +222,10 @@ function updateBentoWidgets() {
     if (packSub) packSub.textContent = `${packedItems}/${totalItems} items`;
     if (packBar) packBar.style.width = `${pct}%`;
 
-    const favVal = document.getElementById("bentoFavValue");
+    const favs = getFavouritesList();
     const favSub = document.getElementById("bentoFavSub");
-    const favs = JSON.parse(localStorage.getItem("travelMateFavourites")) || [];
-    if (favVal) favVal.textContent = String(favs.length);
-    if (favSub) favSub.textContent = favs.length > 0 ? favs[0] : "Favourites";
+    if (favSub) favSub.textContent = favs.length > 0 ? favs[0] : "Tap to filter";
+    syncFavCounters();
 
     const destCountEl = document.getElementById("bentoDestCount");
     if (destCountEl) destCountEl.textContent = String(Array.isArray(destinations) ? destinations.length : 0);
@@ -161,9 +248,11 @@ function updateBentoWidgets() {
 window.updateBentoWidgets = updateBentoWidgets;
 
 // ------------------------------------------------------------
-// 6-Page Navigation Controller (Top Bar + Mobile Bottom Dock)
+// 9-Tab Clean Router (migrates legacy #favourites gracefully)
 // ------------------------------------------------------------
-const TM_VALID_PAGES = ["explore", "map", "plan", "budget", "favourites", "tools"];
+const TM_VALID_PAGES = [
+  "explore", "map", "plan", "expenses", "memories", "budget", "assistant", "translator", "tools"
+];
 const TM_PAGE_ALIASES = {
   home: "explore",
   explore: "explore",
@@ -171,18 +260,29 @@ const TM_PAGE_ALIASES = {
   maps: "map",
   plan: "plan",
   "my-trips": "plan",
+  expenses: "expenses",
+  trips: "expenses",
+  memories: "memories",
+  journal: "memories",
   budget: "budget",
-  favourites: "favourites",
-  favorites: "favourites",
+  packing: "budget",
+  assistant: "assistant",
+  planner: "assistant",
+  settings: "assistant",
+  translator: "translator",
+  translate: "translator",
   tools: "tools",
   essentials: "tools"
 };
-const TM_MY_TRIPS_PAGES = new Set(["plan", "budget", "favourites"]);
 
 let currentTravelMatePage = "explore";
 
 function resolveTravelMatePage(raw = "") {
   const key = String(raw || "").replace(/^#/, "").trim().toLowerCase();
+  if (key === "favourites" || key === "favorites") {
+    savedOnlyFilter = true;
+    return "explore";
+  }
   return TM_PAGE_ALIASES[key] || "explore";
 }
 
@@ -200,9 +300,7 @@ function syncTravelMateNav() {
 
 function switchTravelMatePage(pageName, options = {}) {
   const { skipScroll = false, updateHash = true } = options;
-  const target = TM_VALID_PAGES.includes(pageName)
-    ? pageName
-    : resolveTravelMatePage(pageName);
+  const target = TM_VALID_PAGES.includes(pageName) ? pageName : resolveTravelMatePage(pageName);
 
   currentTravelMatePage = target;
 
@@ -210,19 +308,7 @@ function switchTravelMatePage(pageName, options = {}) {
     el.classList.toggle("tm-page-hidden", el.dataset.tmPage !== target);
   });
 
-  const myTripsSection = document.getElementById("my-trips");
-  if (myTripsSection) {
-    myTripsSection.classList.toggle("tm-page-hidden", !TM_MY_TRIPS_PAGES.has(target));
-  }
-
   syncTravelMateNav();
-
-  const navLinks = document.getElementById("navLinks");
-  const navToggle = document.querySelector(".nav-toggle");
-  if (navLinks && navLinks.classList.contains("is-open")) {
-    navLinks.classList.remove("is-open");
-    if (navToggle) navToggle.setAttribute("aria-expanded", "false");
-  }
 
   if (updateHash && window.location.hash !== `#${target}`) {
     try {
@@ -243,6 +329,8 @@ function switchTravelMatePage(pageName, options = {}) {
         updateMapCoverageBanner();
       }
     }, 90);
+  } else if (target === "explore") {
+    setTimeout(updateDestShelfArrows, 60);
   }
 }
 
@@ -257,135 +345,384 @@ document.addEventListener("click", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
-  switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
-    updateHash: false
-  });
+  const raw = window.location.hash.replace(/^#/, "").toLowerCase();
+  const target = resolveTravelMatePage(raw);
+  switchTravelMatePage(target, { updateHash: false });
+  if (raw === "favourites" || raw === "favorites") {
+    syncFavCounters();
+    displayDestinations(destinations);
+  }
 });
 
 // ------------------------------------------------------------
-// Initial Destination Data
+// Shelf Scroll Arrows (Desktop / Trackpad Convenience)
+// ------------------------------------------------------------
+function scrollDestShelf(direction) {
+  const shelf = document.getElementById("destinationList");
+  if (!shelf) return;
+  shelf.scrollBy({ left: direction * 310, behavior: "smooth" });
+}
+window.scrollDestShelf = scrollDestShelf;
+
+function scrollPackingShelf(direction) {
+  const shelf = document.getElementById("packingList");
+  if (!shelf) return;
+  shelf.scrollBy({ left: direction * 300, behavior: "smooth" });
+}
+window.scrollPackingShelf = scrollPackingShelf;
+
+function updateDestShelfArrows() {
+  const shelf = document.getElementById("destinationList");
+  const prev = document.getElementById("destPrevBtn");
+  const next = document.getElementById("destNextBtn");
+  if (!shelf || !prev || !next) return;
+  prev.disabled = shelf.scrollLeft <= 4;
+  next.disabled = shelf.scrollLeft + shelf.clientWidth >= shelf.scrollWidth - 4;
+}
+
+if (destinationList) {
+  destinationList.addEventListener("scroll", updateDestShelfArrows, { passive: true });
+}
+window.addEventListener("resize", updateDestShelfArrows, { passive: true });
+
+// ------------------------------------------------------------
+// Destination Photo Auto-Fetch + Offline Media Cache
+// ------------------------------------------------------------
+const LOCAL_PHOTO_MAP = {
+  "burj khalifa": "./images/burj-khalifa.jpg",
+  colosseum: "./images/colosseum.jpg",
+  "eiffel tower": "./images/eiffel.jpg",
+  eiffel: "./images/eiffel.jpg",
+  kodaikanal: "./images/kodaikanal.jpg",
+  "mysore palace": "./images/mysore-palace.jpg",
+  ooty: "./images/ooty.jpg",
+  "taj mahal": "./images/taj-mahal.jpg"
+};
+
+function getImageUrlCache() {
+  try {
+    return JSON.parse(localStorage.getItem("travelMateImageCache")) || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveImageUrlCache(key, url) {
+  try {
+    const cache = getImageUrlCache();
+    cache[key] = url;
+    const keys = Object.keys(cache);
+    if (keys.length > 180) delete cache[keys[0]];
+    localStorage.setItem("travelMateImageCache", JSON.stringify(cache));
+  } catch (_) {}
+}
+
+function getLocalPhotoFor(title) {
+  const key = String(title || "").trim().toLowerCase();
+  if (LOCAL_PHOTO_MAP[key]) return LOCAL_PHOTO_MAP[key];
+  for (const [name, path] of Object.entries(LOCAL_PHOTO_MAP)) {
+    if (key.includes(name)) return path;
+  }
+  return "";
+}
+
+async function fetchWikimediaPhotoUrl(query) {
+  const key = String(query || "").trim().toLowerCase();
+  if (!key) return null;
+
+  const urlCache = getImageUrlCache();
+  if (urlCache[key]) return { url: urlCache[key], status: "Cached" };
+  if (!navigator.onLine) return null;
+  if (photoFetchInFlight.has(key)) return photoFetchInFlight.get(key);
+
+  const promise = (async () => {
+    try {
+      const params = new URLSearchParams({
+        action: "query",
+        generator: "search",
+        gsrsearch: query,
+        gsrnamespace: "6",
+        gsrlimit: "6",
+        prop: "imageinfo",
+        iiprop: "url|mime",
+        iiurlwidth: "640",
+        format: "json",
+        origin: "*"
+      });
+
+      const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
+      if (!response.ok) return null;
+
+      const data = await response.json();
+      const pages = Object.values(data.query?.pages || []);
+      const valid = pages.find((p) => {
+        const info = p.imageinfo?.[0];
+        if (!info?.thumburl) return false;
+        const mime = (info.mime || "").toLowerCase();
+        return mime.includes("jpeg") || mime.includes("png") || mime.includes("webp");
+      });
+
+      const foundUrl = valid?.imageinfo?.[0]?.thumburl || null;
+      if (foundUrl) {
+        saveImageUrlCache(key, foundUrl);
+        return { url: foundUrl, status: "Live" };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      photoFetchInFlight.delete(key);
+    }
+  })();
+
+  photoFetchInFlight.set(key, promise);
+  return promise;
+}
+window.tmFetchPlacePhoto = fetchWikimediaPhotoUrl;
+
+// ------------------------------------------------------------
+// Initial Destination Data & Cards
 // ------------------------------------------------------------
 const sampleDestinations = [
   {
     name: "Ooty",
     country: "India",
-    description: "A beautiful hill station known for tea gardens and cool climate.",
+    description: "A scenic hill station known for tea gardens and cool climate.",
     entryFee: "Varies by attraction",
     bestTime: "October to June"
   },
   {
     name: "Taj Mahal",
     country: "India",
-    description: "A famous marble monument in Agra.",
-    entryFee: "Check official ticket information",
+    description: "An iconic white marble monument in Agra.",
+    entryFee: "Ticket required",
     bestTime: "October to March"
   },
   {
     name: "Eiffel Tower",
     country: "France",
-    description: "A famous landmark in Paris.",
+    description: "A world-famous iron landmark in Paris.",
     entryFee: "Ticket required",
     bestTime: "April to June"
   },
   {
     name: "Tokyo Tower",
     country: "Japan",
-    description: "A popular observation tower in Tokyo.",
+    description: "A landmark observation tower in central Tokyo.",
     entryFee: "Ticket required",
     bestTime: "March to May"
   },
   {
     name: "Statue of Liberty",
     country: "USA",
-    description: "A famous monument in New York.",
-    entryFee: "Ticket required for some areas",
+    description: "A historic monument on Liberty Island in New York.",
+    entryFee: "Ferry/ticket required",
     bestTime: "April to June"
   },
   {
     name: "Colosseum",
     country: "Italy",
-    description: "An ancient Roman amphitheatre in Rome.",
+    description: "An ancient Roman amphitheatre in the heart of Rome.",
     entryFee: "Ticket required",
     bestTime: "April to June"
   },
   {
     name: "Burj Khalifa",
     country: "UAE",
-    description: "A famous skyscraper in Dubai.",
+    description: "The world's tallest skyscraper in Dubai.",
     entryFee: "Ticket required",
     bestTime: "November to March"
   },
   {
     name: "Sydney Opera House",
     country: "Australia",
-    description: "An iconic performing arts centre in Sydney.",
-    entryFee: "Varies by event or tour",
+    description: "An iconic sail-shaped performing arts centre in Sydney.",
+    entryFee: "Varies by tour/event",
     bestTime: "September to November"
   }
 ];
+
+function applyDestinationPhotoToCard(mediaWrap, place) {
+  const title = place.name || "Destination";
+  const localSrc = getLocalPhotoFor(title);
+  const fallback = makeMinimalOfflinePlaceholder(title);
+
+  const img = document.createElement("img");
+  img.className = "tm-card-photo";
+  img.alt = title;
+  img.loading = "lazy";
+  img.decoding = "async";
+
+  const badge = document.createElement("span");
+  badge.className = "photo-source-badge";
+
+  if (localSrc) {
+    img.src = encodeURI(localSrc);
+    badge.textContent = "Offline";
+    badge.classList.add("is-local");
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = fallback;
+      badge.textContent = "Offline";
+    };
+  } else {
+    const query = `${title} ${place.country || ""}`.trim();
+    const cachedUrl = getImageUrlCache()[query.toLowerCase()] || getImageUrlCache()[title.toLowerCase()];
+
+    if (cachedUrl) {
+      img.src = cachedUrl;
+      badge.textContent = "Cached";
+      badge.classList.add("is-cached");
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = fallback;
+        badge.textContent = "Offline";
+        badge.classList.remove("is-cached");
+      };
+    } else {
+      img.src = fallback;
+      badge.textContent = navigator.onLine ? "Loading…" : "Offline";
+
+      if (navigator.onLine) {
+        fetchWikimediaPhotoUrl(query).then((res) => {
+          if (res?.url) {
+            img.src = res.url;
+            badge.textContent = res.status === "Cached" ? "Cached" : "Live";
+            badge.classList.add("is-cached");
+            img.onerror = () => {
+              img.onerror = null;
+              img.src = fallback;
+              badge.textContent = "Offline";
+              badge.classList.remove("is-cached");
+            };
+          } else {
+            badge.textContent = "Offline";
+          }
+        });
+      }
+    }
+  }
+
+  mediaWrap.append(img, badge);
+}
 
 function displayDestinations(places) {
   if (!destinationList) return;
   destinationList.innerHTML = "";
 
-  if (!Array.isArray(places) || places.length === 0) {
-    destinationList.innerHTML = '<p class="muted-copy">No destinations found.</p>';
+  const base = Array.isArray(places) ? places : [];
+  const list = savedOnlyFilter ? base.filter((p) => isPlaceFavourited(p.name)) : base;
+
+  if (list.length === 0) {
+    destinationList.innerHTML = savedOnlyFilter
+      ? '<div class="empty-shelf-card"><p class="muted-copy">No saved favourites match yet. Tap the ♥ heart icon on any destination card to save it here.</p></div>'
+      : '<div class="empty-shelf-card"><p class="muted-copy">No destinations found.</p></div>';
+    updateDestShelfArrows();
     return;
   }
 
-  places.forEach((place) => {
+  list.forEach((place) => {
     const card = document.createElement("div");
     card.className = "destination-card";
 
-    const heading = document.createElement("h3");
-    heading.textContent = place.name;
+    const mediaWrap = document.createElement("div");
+    mediaWrap.className = "card-media-wrap";
+    applyDestinationPhotoToCard(mediaWrap, place);
 
+    const saved = isPlaceFavourited(place.name);
+    const heartBtn = document.createElement("button");
+    heartBtn.type = "button";
+    heartBtn.className = "card-heart-btn" + (saved ? " is-saved" : "");
+    heartBtn.setAttribute("aria-label", saved ? `Remove ${place.name} from favourites` : `Save ${place.name} to favourites`);
+    heartBtn.setAttribute("aria-pressed", String(saved));
+    heartBtn.textContent = saved ? "♥" : "♡";
+    heartBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFavourite(place.name);
+    });
+    mediaWrap.appendChild(heartBtn);
+
+    const heading = document.createElement("h3");
+    heading.textContent = sanitizeUiLabel(place.name, "Destination");
+
+    const countryClean = sanitizeUiLabel(place.country, "");
     const loc = document.createElement("p");
-    const locStrong = document.createElement("strong");
-    locStrong.textContent = "Location: ";
-    loc.appendChild(locStrong);
-    loc.appendChild(document.createTextNode(place.country || ""));
+    if (countryClean) {
+      const strong = document.createElement("strong");
+      strong.textContent = "Location: ";
+      loc.append(strong, document.createTextNode(countryClean));
+    }
 
     const desc = document.createElement("p");
-    desc.textContent = place.description || "";
+    desc.textContent = sanitizeUiLabel(place.description, "Tap Details to explore.");
+
+    const btnRow = document.createElement("div");
+    btnRow.className = "card-btn-row";
 
     const detailsBtn = document.createElement("button");
     detailsBtn.type = "button";
-    detailsBtn.textContent = "View Details";
+    detailsBtn.textContent = "Details";
     detailsBtn.addEventListener("click", () => showDetails(place.name));
 
     const mapBtn = document.createElement("button");
     mapBtn.type = "button";
-    mapBtn.textContent = "View on Map";
+    mapBtn.textContent = "Map";
     mapBtn.addEventListener("click", () => showOnMap(place.name));
 
-    const favBtn = document.createElement("button");
-    favBtn.type = "button";
-    favBtn.textContent = "♥ Add to Favourites";
-    favBtn.addEventListener("click", () => addToFavourites(place.name));
-
-    card.append(heading, loc, desc, detailsBtn, mapBtn, favBtn);
+    btnRow.append(detailsBtn, mapBtn);
+    card.append(mediaWrap, heading);
+    if (countryClean) card.appendChild(loc);
+    card.append(desc, btnRow);
     destinationList.appendChild(card);
   });
+
+  setTimeout(updateDestShelfArrows, 60);
 }
 
 function showDetails(name) {
   const place = destinations.find((item) => item.name === name);
   if (!place || !details) return;
 
+  const saved = isPlaceFavourited(place.name);
+  const entryText = sanitizeUiLabel(place.entryFee, "Check locally");
+  const bestText = sanitizeUiLabel(place.bestTime, "Year-round");
+  const countryText = sanitizeUiLabel(place.country, "Worldwide");
+
   details.innerHTML = `
-    <p class="panel-kicker">Destination Details</p>
-    <h2>${escapeHtml(place.name)}</h2>
-    <p><strong>Location:</strong> ${escapeHtml(place.country || "")}</p>
-    <p><strong>About:</strong> ${escapeHtml(place.description || "")}</p>
-    <p><strong>Entry Fee:</strong> ${escapeHtml(place.entryFee || "Information not available")}</p>
-    <p><strong>Best Time to Visit:</strong> ${escapeHtml(place.bestTime || "Information not available")}</p>
+    <div class="details-head-row">
+      <div>
+        <p class="panel-kicker">Destination Details</p>
+        <h2>${escapeHtml(place.name)}</h2>
+      </div>
+      <button type="button" class="card-heart-btn inline-heart ${saved ? "is-saved" : ""}" id="detailsHeartBtn" aria-label="Toggle favourite" aria-pressed="${saved}">
+        ${saved ? "♥" : "♡"}
+      </button>
+    </div>
+    <p><strong>Location:</strong> ${escapeHtml(countryText)}</p>
+    <p><strong>About:</strong> ${escapeHtml(sanitizeUiLabel(place.description, "Explore this destination and nearby attractions."))}</p>
+    <p><strong>Entry Fee:</strong> ${escapeHtml(entryText)}</p>
+    <p><strong>Best Time to Visit:</strong> ${escapeHtml(bestText)}</p>
+    <div class="button-row">
+      <button type="button" class="btn btn-primary" id="detailsMapBtn">View on Map</button>
+      <button type="button" class="btn btn-secondary" id="detailsDirBtn">Directions</button>
+    </div>
   `;
 
+  details.querySelector("#detailsHeartBtn")?.addEventListener("click", () => {
+    toggleFavourite(place.name);
+    const nowSaved = isPlaceFavourited(place.name);
+    const hb = details.querySelector("#detailsHeartBtn");
+    if (hb) {
+      hb.classList.toggle("is-saved", nowSaved);
+      hb.setAttribute("aria-pressed", String(nowSaved));
+      hb.textContent = nowSaved ? "♥" : "♡";
+    }
+  });
+  details.querySelector("#detailsMapBtn")?.addEventListener("click", () => showOnMap(place.name));
+  details.querySelector("#detailsDirBtn")?.addEventListener("click", () => startDirectionsTo(place.name));
+
   switchTravelMatePage("explore", { skipScroll: true });
-  setTimeout(() => {
-    details.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, 60);
+  setTimeout(() => details.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
 }
 
 if (searchInput) {
@@ -416,12 +753,9 @@ async function startApp() {
     console.log("TravelMate is ready!");
   } catch (error) {
     console.error("Database error:", error);
-    if (details) {
-      details.innerHTML = "<p>Unable to load saved destinations.</p>";
-    }
+    if (details) details.innerHTML = "<p>Unable to load saved destinations.</p>";
   }
 }
-
 startApp();
 
 // Register Service Worker
@@ -435,7 +769,42 @@ if ("serviceWorker" in navigator) {
 }
 
 // ------------------------------------------------------------
-// Currency Converter
+// Favourites via Heart Toggle (no duplicate tab!)
+// ------------------------------------------------------------
+function toggleFavourite(placeName) {
+  let favourites = getFavouritesList();
+  const exists = favourites.some((n) => n.toLowerCase() === placeName.toLowerCase());
+
+  if (exists) {
+    favourites = favourites.filter((n) => n.toLowerCase() !== placeName.toLowerCase());
+    localStorage.setItem("travelMateFavourites", JSON.stringify(favourites));
+    window.showToast?.(`Removed ${placeName} from saved`);
+  } else {
+    favourites.push(placeName);
+    localStorage.setItem("travelMateFavourites", JSON.stringify(favourites));
+    window.showToast?.(`Saved ${placeName} ♥`);
+  }
+
+  syncFavCounters();
+  updateBentoWidgets();
+  if (searchInput) searchInput.dispatchEvent(new Event("input"));
+  else displayDestinations(destinations);
+}
+window.toggleFavourite = toggleFavourite;
+
+function addToFavourites(placeName) {
+  if (!isPlaceFavourited(placeName)) toggleFavourite(placeName);
+  else window.showToast?.(`${placeName} is already saved ♥`);
+}
+function removeFromFavourites(placeName) {
+  if (isPlaceFavourited(placeName)) toggleFavourite(placeName);
+}
+function displayFavourites() {
+  syncFavCounters();
+}
+
+// ------------------------------------------------------------
+// Currency Converter (Tools tab)
 // ------------------------------------------------------------
 async function convertCurrency() {
   const amount = Number(document.getElementById("amount").value);
@@ -483,13 +852,7 @@ async function convertCurrency() {
 
     const fromRate = Number(savedData.rates[from]);
     const toRate = Number(savedData.rates[to]);
-
-    if (
-      !Number.isFinite(fromRate) ||
-      fromRate <= 0 ||
-      !Number.isFinite(toRate) ||
-      toRate <= 0
-    ) {
+    if (!Number.isFinite(fromRate) || fromRate <= 0 || !Number.isFinite(toRate) || toRate <= 0) {
       throw new Error("Selected currency is unavailable.");
     }
 
@@ -498,8 +861,8 @@ async function convertCurrency() {
 
     resultElement.textContent = formatted;
     statusElement.textContent = usingOfflineRates
-      ? `Using saved offline rates (last updated: ${savedData.updatedAt})`
-      : `Rates last updated: ${savedData.updatedAt}`;
+      ? `Offline cached rates (${savedData.updatedAt})`
+      : `Live rates cached (${savedData.updatedAt})`;
 
     window.__tmLastConversion = {
       headline: formatted,
@@ -508,24 +871,116 @@ async function convertCurrency() {
     updateBentoWidgets();
   } catch (error) {
     resultElement.textContent = error.message || "Couldn't convert currency right now.";
-    statusElement.textContent =
-      "Please connect to the internet to download rates for the first time.";
+    statusElement.textContent = "Connect to the internet once to cache exchange rates.";
     console.error("Currency conversion error:", error);
   }
 }
-
-const convertBtnEl = document.getElementById("convertBtn");
-if (convertBtnEl) convertBtnEl.addEventListener("click", convertCurrency);
+document.getElementById("convertBtn")?.addEventListener("click", convertCurrency);
 
 // ------------------------------------------------------------
-// P0 #3 & #4: Global Interactive Map + Scoped Ooty Offline Vector
+// Google Maps-Like Interactive Map, Custom Pins & Floating Card
 // ------------------------------------------------------------
+function makeCustomPin(color = "#1B4D38", pulse = false) {
+  return L.divIcon({
+    className: "tm-pin-wrapper",
+    html: `<span class="tm-map-pin ${pulse ? "is-pulse" : ""}" style="--pin-color:${color}"></span>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+    popupAnchor: [0, -12]
+  });
+}
+
 function setMapStatusBanner(message, isOffline = false) {
   const banner = document.getElementById("mapStatusBanner");
   if (!banner) return;
   banner.textContent = message;
   banner.classList.toggle("is-offline", Boolean(isOffline));
 }
+
+function openMapPlaceCard({ name, badge = "Place", subtitle = "", lat, lon }) {
+  const card = document.getElementById("mapPlaceCard");
+  if (!card) return;
+
+  const cleanName = sanitizeUiLabel(name, "Selected Place");
+  document.getElementById("mapPlaceBadge").textContent = badge;
+  document.getElementById("mapPlaceTitle").textContent = cleanName;
+
+  let distNote = "";
+  if (Number.isFinite(Number(window.currentLatitude)) && Number.isFinite(Number(lat))) {
+    const km = calculateGPSDistance(window.currentLatitude, window.currentLongitude, Number(lat), Number(lon)) / 1000;
+    if (km > 0.05) distNote = `${km.toFixed(1)} km away`;
+  }
+  const subParts = [sanitizeUiLabel(subtitle, ""), distNote].filter(Boolean);
+  document.getElementById("mapPlaceSub").textContent = subParts.join(" · ") || "Tap Directions for a route";
+
+  const dirBtn = document.getElementById("mapPlaceDirectionsBtn");
+  const favBtn = document.getElementById("mapPlaceFavBtn");
+
+  dirBtn.onclick = () => startDirectionsTo(cleanName);
+
+  const syncCardFav = () => {
+    const saved = isPlaceFavourited(cleanName);
+    favBtn.textContent = saved ? "♥ Saved" : "♡ Save";
+    favBtn.classList.toggle("is-saved-pill", saved);
+  };
+  syncCardFav();
+  favBtn.onclick = () => {
+    toggleFavourite(cleanName);
+    syncCardFav();
+  };
+
+  card.classList.remove("tm-page-hidden");
+}
+
+function closeMapPlaceCard() {
+  document.getElementById("mapPlaceCard")?.classList.add("tm-page-hidden");
+}
+window.closeMapPlaceCard = closeMapPlaceCard;
+
+function startDirectionsTo(placeName) {
+  const endEl = document.getElementById("endLocation");
+  const navEl = document.getElementById("gpsNavDestination");
+  if (endEl) endEl.value = placeName;
+  if (navEl) navEl.value = placeName;
+
+  switchTravelMatePage("map", { skipScroll: true });
+  setTimeout(() => {
+    if (window.currentLatitude !== undefined && navigator.onLine && gpsWatchId !== null) {
+      getDirectionsFromGPS();
+      document.getElementById("gpsNavResult")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else {
+      const startEl = document.getElementById("startLocation");
+      if (startEl && !startEl.value.trim()) {
+        startEl.value = window.currentLatitude !== undefined ? "My Location" : "Ooty";
+      }
+      calculateDistance();
+      document.getElementById("distanceResult")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, 140);
+}
+window.startDirectionsTo = startDirectionsTo;
+
+function recenterMapOnUser() {
+  if (!map) return;
+  if (Number.isFinite(Number(window.currentLatitude)) && Number.isFinite(Number(window.currentLongitude))) {
+    map.flyTo([Number(window.currentLatitude), Number(window.currentLongitude)], 14, { duration: 0.7 });
+  } else {
+    getCurrentLocation();
+  }
+}
+window.recenterMapOnUser = recenterMapOnUser;
+
+function clearMapOverlays() {
+  if (gpsRouteLine && map) {
+    map.removeLayer(gpsRouteLine);
+    gpsRouteLine = null;
+  }
+  searchMarkersGroup?.clearLayers();
+  poiMarkersGroup?.clearLayers();
+  closeMapPlaceCard();
+  window.showToast?.("Route & temporary pins cleared");
+}
+window.clearMapOverlays = clearMapOverlays;
 
 function createOotyOfflineLayer(theme = "light") {
   if (!window.protomapsL || !OOTY_BOUNDS) return null;
@@ -574,7 +1029,7 @@ function updateMapCoverageBanner() {
       }
       setMapStatusBanner("Offline · Showing Ooty offline map", true);
     } else {
-      setMapStatusBanner("Offline · Showing previously cached tiles only", true);
+      setMapStatusBanner("Offline · Showing cached tiles only", true);
     }
   } else {
     if (osmBaseLayer && !map.hasLayer(osmBaseLayer)) {
@@ -582,15 +1037,24 @@ function updateMapCoverageBanner() {
       osmBaseLayer.addTo(map);
     }
     setMapStatusBanner(
-      insideOoty
-        ? "Online · Worldwide map (Ooty offline pack available)"
-        : "Online · Worldwide map active",
+      insideOoty ? "Online · Worldwide map (Ooty offline ready)" : "Online · Worldwide map",
       false
     );
   }
 }
 
+function restoreLastKnownGPS() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("travelMateLastGPS"));
+    if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lon)) {
+      window.currentLatitude = saved.lat;
+      window.currentLongitude = saved.lon;
+    }
+  } catch (_) {}
+}
+
 function initializeTravelMap() {
+  restoreLastKnownGPS();
   const mapEl = document.getElementById("travelMap");
   if (!mapEl || !window.L) {
     setMapStatusBanner("Map library unavailable offline — reconnect once to cache", true);
@@ -629,33 +1093,29 @@ function initializeTravelMap() {
   poiMarkersGroup = L.layerGroup().addTo(map);
 
   touristPlaces = [
-    { name: "Ooty", coordinates: [11.4102, 76.6950], description: "Hill station in Tamil Nadu, India." },
-    { name: "Taj Mahal", coordinates: [27.1751, 78.0421], description: "Iconic marble monument in Agra, India." },
-    { name: "Eiffel Tower", coordinates: [48.8584, 2.2945], description: "Famous landmark in Paris, France." },
-    { name: "Tokyo Tower", coordinates: [35.6586, 139.7454], description: "Observation tower in Tokyo, Japan." },
-    { name: "Statue of Liberty", coordinates: [40.6892, -74.0445], description: "Monument in New York, USA." },
-    { name: "Colosseum", coordinates: [41.8902, 12.4922], description: "Ancient amphitheatre in Rome, Italy." },
-    { name: "Burj Khalifa", coordinates: [25.1972, 55.2744], description: "Skyscraper in Dubai, UAE." },
-    { name: "Sydney Opera House", coordinates: [-33.8568, 151.2153], description: "Performing arts centre in Sydney, Australia." }
+    { name: "Ooty", coordinates: [11.4102, 76.6950], description: "Hill station in Tamil Nadu, India" },
+    { name: "Taj Mahal", coordinates: [27.1751, 78.0421], description: "Iconic marble monument in Agra" },
+    { name: "Eiffel Tower", coordinates: [48.8584, 2.2945], description: "Famous landmark in Paris" },
+    { name: "Tokyo Tower", coordinates: [35.6586, 139.7454], description: "Observation tower in Tokyo" },
+    { name: "Statue of Liberty", coordinates: [40.6892, -74.0445], description: "Historic monument in New York" },
+    { name: "Colosseum", coordinates: [41.8902, 12.4922], description: "Ancient amphitheatre in Rome" },
+    { name: "Burj Khalifa", coordinates: [25.1972, 55.2744], description: "Skyscraper in Dubai" },
+    { name: "Sydney Opera House", coordinates: [-33.8568, 151.2153], description: "Performing arts centre in Sydney" }
   ];
 
   touristPlaces.forEach((place) => {
-    const marker = L.marker(place.coordinates).addTo(destinationMarkersGroup);
-    marker.bindPopup(`<b>${escapeHtml(place.name)}</b><br>${escapeHtml(place.description)}`);
+    const marker = L.marker(place.coordinates, { icon: makeCustomPin("#1B4D38") })
+      .addTo(destinationMarkersGroup);
+    marker.on("click", () => {
+      openMapPlaceCard({
+        name: place.name,
+        badge: "Destination",
+        subtitle: place.description,
+        lat: place.coordinates[0],
+        lon: place.coordinates[1]
+      });
+    });
     place.marker = marker;
-  });
-
-  let tileErrorCount = 0;
-  osmBaseLayer.on("tileerror", () => {
-    tileErrorCount += 1;
-    if (!navigator.onLine) {
-      updateMapCoverageBanner();
-    } else if (tileErrorCount >= 4) {
-      setMapStatusBanner("Some map tiles failed to load — check connection", true);
-    }
-  });
-  osmBaseLayer.on("tileload", () => {
-    tileErrorCount = 0;
   });
 
   map.on("moveend", updateMapCoverageBanner);
@@ -673,384 +1133,871 @@ function initializeTravelMap() {
   }
 }
 
-async function showOnMap(destinationName) {
-  const normalize = (name) =>
-    String(name || "").toLowerCase().trim().split(",")[0].trim();
+async function resolvePlaceCoordinates(placeQuery) {
+  const raw = String(placeQuery || "").trim();
+  const norm = raw.toLowerCase().split(",")[0].trim();
 
-  let place = touristPlaces.find(
-    (item) => normalize(item.name) === normalize(destinationName)
+  if (/^(my location|current location|gps)$/i.test(raw)) {
+    restoreLastKnownGPS();
+    if (Number.isFinite(Number(window.currentLatitude)) && Number.isFinite(Number(window.currentLongitude))) {
+      return { lat: Number(window.currentLatitude), lon: Number(window.currentLongitude), label: "My Location", cached: true };
+    }
+    return null;
+  }
+
+  const tp = touristPlaces.find((p) => p.name.toLowerCase() === norm);
+  if (tp) return { lat: tp.coordinates[0], lon: tp.coordinates[1], label: tp.name, cached: true };
+
+  const localDest = destinations.find((d) => (d.name || "").toLowerCase().split(",")[0].trim() === norm);
+  if (localDest?.coordinates?.length === 2 && Number.isFinite(Number(localDest.coordinates[0]))) {
+    return { lat: Number(localDest.coordinates[0]), lon: Number(localDest.coordinates[1]), label: localDest.name, cached: true };
+  }
+
+  try {
+    const visitedCache = JSON.parse(localStorage.getItem("travelMateVisitedCoords")) || {};
+    if (visitedCache[norm]) {
+      return { lat: visitedCache[norm][0], lon: visitedCache[norm][1], label: raw, cached: true };
+    }
+  } catch (_) {}
+
+  if (!navigator.onLine) return null;
+
+  const response = await fetch(
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(raw)}`
   );
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (!Array.isArray(data) || !data.length) return null;
 
-  if (!place && Array.isArray(destinations)) {
-    place = destinations.find(
-      (item) => normalize(item.name) === normalize(destinationName)
-    );
-  }
+  const lat = Number(data[0].lat);
+  const lon = Number(data[0].lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
 
+  try {
+    const visitedCache = JSON.parse(localStorage.getItem("travelMateVisitedCoords")) || {};
+    visitedCache[norm] = [lat, lon];
+    localStorage.setItem("travelMateVisitedCoords", JSON.stringify(visitedCache));
+  } catch (_) {}
+
+  return { lat, lon, label: data[0].display_name || raw, cached: false };
+}
+
+async function showOnMap(destinationName) {
   switchTravelMatePage("map", { skipScroll: true });
+  setMapStatusBanner(`Locating "${destinationName}"...`, false);
 
-  if (
-    !place ||
-    !Array.isArray(place.coordinates) ||
-    place.coordinates.length !== 2 ||
-    !Number.isFinite(Number(place.coordinates[0])) ||
-    !Number.isFinite(Number(place.coordinates[1]))
-  ) {
-    if (!navigator.onLine) {
-      setMapStatusBanner(`Offline · Coordinates aren't saved for "${destinationName}"`, true);
-      window.alert(`You're offline and coordinates aren't saved for ${destinationName}.`);
-      return;
-    }
-
-    setMapStatusBanner(`Finding "${destinationName}"...`, false);
-
-    try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(destinationName)}`
-      );
-      if (!response.ok) throw new Error("Lookup failed");
-      const data = await response.json();
-      if (!Array.isArray(data) || !data.length) throw new Error("Not found");
-
-      const lat = Number(data[0].lat);
-      const lon = Number(data[0].lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Invalid coordinates");
-
-      place = place
-        ? { ...place, coordinates: [lat, lon] }
-        : {
-            name: destinationName,
-            country: data[0].display_name || destinationName,
-            description: "Located via worldwide search.",
-            entryFee: "Information not available",
-            bestTime: "Information not available",
-            coordinates: [lat, lon]
-          };
-
-      const existingIdx = destinations.findIndex(
-        (item) => normalize(item.name) === normalize(place.name)
-      );
-      if (existingIdx >= 0) destinations[existingIdx] = place;
-      else destinations.push(place);
-
-      if (typeof saveDestinations === "function") {
-        await saveDestinations([place]);
-      }
-      updateBentoWidgets();
-    } catch (_) {
-      setMapStatusBanner(`Could not find "${destinationName}"`, true);
-      window.alert(`We couldn't find coordinates for ${destinationName}.`);
-      return;
-    }
+  const coordsObj = await resolvePlaceCoordinates(destinationName);
+  if (!coordsObj) {
+    setMapStatusBanner(`Coordinates unavailable offline for "${destinationName}"`, true);
+    window.showToast?.(`Could not locate ${destinationName} right now.`);
+    return;
   }
 
-  const targetCoords = [Number(place.coordinates[0]), Number(place.coordinates[1])];
-  window.currentLatitude = targetCoords[0];
-  window.currentLongitude = targetCoords[1];
+  window.currentLatitude = coordsObj.lat;
+  window.currentLongitude = coordsObj.lon;
 
   setTimeout(() => {
     if (!map) return;
     map.invalidateSize();
     updateMapCoverageBanner();
-    map.flyTo(targetCoords, 13, { duration: 0.9 });
+    map.flyTo([coordsObj.lat, coordsObj.lon], 13, { duration: 0.85 });
 
-    if (activeDestinationMarker) {
-      activeDestinationMarker.closePopup();
-    }
+    searchMarkersGroup?.clearLayers();
+    L.marker([coordsObj.lat, coordsObj.lon], { icon: makeCustomPin("#CA603D") })
+      .addTo(searchMarkersGroup || map)
+      .on("click", () => openMapPlaceCard({ name: destinationName, badge: "Location", lat: coordsObj.lat, lon: coordsObj.lon }));
 
-    if (!place.marker) {
-      place.marker = L.marker(targetCoords)
-        .addTo(searchMarkersGroup || map)
-        .bindPopup(`<b>${escapeHtml(place.name)}</b>`);
-    }
-
-    activeDestinationMarker = place.marker;
-    place.marker.openPopup();
-
-    document.getElementById("travelMap").scrollIntoView({
-      behavior: "smooth",
-      block: "center"
+    openMapPlaceCard({
+      name: destinationName,
+      badge: coordsObj.cached ? "Cached Place" : "Found",
+      subtitle: coordsObj.label,
+      lat: coordsObj.lat,
+      lon: coordsObj.lon
     });
-  }, 140);
+
+    document.getElementById("travelMap")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 130);
 }
 
 // ------------------------------------------------------------
-// Nearby Attractions (dynamic location query + offline SVG)
+// Overpass Helper with Timeout, Retries & Cache
 // ------------------------------------------------------------
-async function getAttractionImage(attractionName, contextPlace = "") {
-  const cleanName = String(attractionName || "").trim();
-  const cleanContext = String(contextPlace || "").trim().split(",")[0].trim();
-  const searchQuery = cleanContext ? `${cleanName} ${cleanContext}` : cleanName;
+const OVERPASS_SERVERS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter"
+];
 
-  const params = new URLSearchParams({
-    action: "query",
-    generator: "search",
-    gsrsearch: searchQuery,
-    gsrnamespace: "6",
-    gsrlimit: "5",
-    prop: "imageinfo",
-    iiprop: "url",
-    iiurlwidth: "600",
-    format: "json",
-    origin: "*"
-  });
+async function fetchOverpassWithRetry(query, externalSignal = null, timeoutMs = 11000) {
+  for (const server of OVERPASS_SERVERS) {
+    if (externalSignal?.aborted) throw new DOMException("Aborted", "AbortError");
 
-  try {
-    const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
-    if (!response.ok) return null;
-    const data = await response.json();
-    const pages = Object.values(data.query?.pages || []);
-    const image = pages.find((page) => page.imageinfo?.[0]?.thumburl);
-    return image?.imageinfo?.[0]?.thumburl || null;
-  } catch (error) {
-    console.log("Image search failed:", error);
-    return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExtAbort = () => controller.abort();
+    externalSignal?.addEventListener("abort", onExtAbort, { once: true });
+
+    try {
+      const response = await fetch(server, {
+        method: "POST",
+        body: new URLSearchParams({ data: query }),
+        signal: controller.signal
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (data && Array.isArray(data.elements)) return data;
+    } catch (_) {
+      if (externalSignal?.aborted) throw new DOMException("Aborted", "AbortError");
+    } finally {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExtAbort);
+    }
   }
+  throw new Error("All map search servers are temporarily busy.");
+}
+
+function readJsonCache(key) {
+  try { return JSON.parse(localStorage.getItem(key)) || {}; }
+  catch (_) { return {}; }
+}
+
+function writeJsonCache(key, mapKey, value, limit = 25) {
+  try {
+    const obj = readJsonCache(key);
+    obj[mapKey] = { items: value, savedAt: Date.now() };
+    const keys = Object.keys(obj);
+    if (keys.length > limit) delete obj[keys[0]];
+    localStorage.setItem(key, JSON.stringify(obj));
+  } catch (_) {}
+}
+
+function setSourceBadge(id, label, state = "idle") {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = label;
+  el.className = `source-badge is-${state}`;
+}
+
+function renderSkeletonCards(container, count = 4) {
+  container.innerHTML = Array.from({ length: count })
+    .map(
+      () => `
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skel-bar skel-img"></div>
+          <div class="skel-bar skel-title"></div>
+          <div class="skel-bar skel-line"></div>
+        </div>
+      `
+    )
+    .join("");
+}
+
+// ------------------------------------------------------------
+// Nearby Tourist Attractions (Reliable + Cached + Retries)
+// ------------------------------------------------------------
+function retryNearbyAttractions() {
+  if (lastAttrCoords) {
+    loadNearbyAttractions(lastAttrCoords[0], lastAttrCoords[1], lastAttrPlace, true);
+  } else if (Number.isFinite(Number(window.currentLatitude))) {
+    loadNearbyAttractions(window.currentLatitude, window.currentLongitude, "", true);
+  } else {
+    window.showToast?.("Search a location or activate GPS first!");
+  }
+}
+window.retryNearbyAttractions = retryNearbyAttractions;
+
+async function getAttractionImage(attractionName, contextPlace = "") {
+  const res = await fetchWikimediaPhotoUrl(`${attractionName} ${contextPlace}`.trim());
+  return res?.url || null;
 }
 window.getAttractionImage = getAttractionImage;
 
-async function loadNearbyAttractions(latitude, longitude, contextPlace = "") {
-  const attractionsList = document.getElementById("attractionsList");
-  if (!attractionsList) return;
+function renderAttractionCards(elements, contextPlace, container) {
+  container.innerHTML = "";
+  const list = elements.slice(0, 18);
 
-  attractionsList.textContent = "Finding nearby attractions...";
+  if (list.length === 0) {
+    container.innerHTML = '<p class="muted-copy">No nearby attractions found within 5 km.</p>';
+    return;
+  }
+
+  list.forEach((item) => {
+    const title = sanitizePlaceTitle(item.tags || {}, "Local Attraction");
+    const cat = sanitizeUiLabel(
+      item.tags?.tourism || item.tags?.historic || item.tags?.leisure || item.tags?.natural || item.tags?.building,
+      "Point of Interest"
+    ).replace(/_/g, " ");
+    const lat = item.lat ?? item.center?.lat;
+    const lon = item.lon ?? item.center?.lon;
+
+    const card = document.createElement("div");
+    card.className = "attraction-card";
+
+    const fallback = makeMinimalOfflinePlaceholder(title);
+    const img = document.createElement("img");
+    img.className = "attraction-image";
+    img.alt = title;
+    img.loading = "lazy";
+    img.src = fallback;
+    img.onerror = () => { img.onerror = null; img.src = fallback; };
+
+    const cachedImg = getImageUrlCache()[`${title} ${contextPlace}`.trim().toLowerCase()];
+    if (cachedImg) {
+      img.src = cachedImg;
+    } else if (navigator.onLine) {
+      getAttractionImage(title, contextPlace).then((url) => {
+        if (url) img.src = url;
+      });
+    }
+
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+
+    const catP = document.createElement("p");
+    catP.textContent = cat.charAt(0).toUpperCase() + cat.slice(1);
+
+    const actions = document.createElement("div");
+    actions.className = "card-btn-row";
+
+    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
+      const mapBtn = document.createElement("button");
+      mapBtn.type = "button";
+      mapBtn.textContent = "View";
+      mapBtn.addEventListener("click", () => {
+        switchTravelMatePage("map", { skipScroll: true });
+        setTimeout(() => {
+          map?.invalidateSize();
+          map?.flyTo([Number(lat), Number(lon)], 16);
+          L.marker([Number(lat), Number(lon)], { icon: makeCustomPin("#E4A62C") })
+            .addTo(poiMarkersGroup || map)
+            .on("click", () => openMapPlaceCard({ name: title, badge: "Attraction", subtitle: cat, lat, lon }));
+          openMapPlaceCard({ name: title, badge: "Attraction", subtitle: cat, lat, lon });
+          document.getElementById("travelMap")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 90);
+      });
+
+      const dirBtn = document.createElement("button");
+      dirBtn.type = "button";
+      dirBtn.textContent = "Directions";
+      dirBtn.addEventListener("click", () => startDirectionsTo(title));
+
+      actions.append(mapBtn, dirBtn);
+    }
+
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.textContent = isPlaceFavourited(title) ? "♥" : "♡";
+    favBtn.setAttribute("aria-label", `Save ${title}`);
+    favBtn.addEventListener("click", () => {
+      toggleFavourite(title);
+      favBtn.textContent = isPlaceFavourited(title) ? "♥" : "♡";
+    });
+    actions.appendChild(favBtn);
+
+    card.append(img, heading, catP, actions);
+    container.appendChild(card);
+  });
+}
+
+async function loadNearbyAttractions(latitude, longitude, contextPlace = "", forceFresh = false) {
+  const container = document.getElementById("attractionsList");
+  if (!container) return;
+
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+  lastAttrCoords = [lat, lon];
+  lastAttrPlace = contextPlace;
+  const cacheKey = `${lat.toFixed(2)}|${lon.toFixed(2)}`;
+  const cached = readJsonCache("travelMateAttrCache")[cacheKey];
+
+  if (cached && !forceFresh) {
+    renderAttractionCards(cached.items, contextPlace, container);
+    setSourceBadge("attrStatusBadge", "Cached", "cached");
+    if (!navigator.onLine) return;
+  } else if (!navigator.onLine) {
+    setSourceBadge("attrStatusBadge", "Offline", "offline");
+    container.innerHTML = '<p class="muted-copy">Offline — no cached attractions saved for this area yet.</p>';
+    return;
+  } else {
+    renderSkeletonCards(container, 4);
+    setSourceBadge("attrStatusBadge", "Searching…", "loading");
+  }
 
   const query = `
-    [out:json][timeout:25];
+    [out:json][timeout:20];
     (
-      nwr(around:5000,${latitude},${longitude})
-        ["name"]["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|artwork|botanical_garden"];
-      nwr(around:5000,${latitude},${longitude})
-        ["name"]["historic"~"monument|memorial|castle|archaeological_site|ruins|fort|palace|manor|city_gate|battlefield|wayside_shrine"];
-      nwr(around:5000,${latitude},${longitude})
-        ["name"]["leisure"~"park|garden|nature_reserve"];
-      nwr(around:5000,${latitude},${longitude})
-        ["name"]["natural"~"beach|cave_entrance|peak|waterfall"];
-      nwr(around:5000,${latitude},${longitude})
-        ["name"]["building"~"church|cathedral"];
+      nwr(around:5000,${lat},${lon})["name"]["tourism"~"attraction|museum|gallery|viewpoint|zoo|theme_park|aquarium|botanical_garden"];
+      nwr(around:5000,${lat},${lon})["name"]["historic"~"monument|memorial|castle|archaeological_site|ruins|fort|palace"];
+      nwr(around:5000,${lat},${lon})["name"]["leisure"~"park|garden|nature_reserve"];
+      nwr(around:5000,${lat},${lon})["name"]["natural"~"beach|peak|waterfall"];
     );
-    out center tags;
+    out center tags 30;
   `;
 
   try {
-    const servers = [
-      "https://overpass-api.de/api/interpreter",
-      "https://overpass.kumi.systems/api/interpreter",
-      "https://overpass.private.coffee/api/interpreter"
-    ];
-
-    let data = null;
-    for (const server of servers) {
-      try {
-        const response = await fetch(server, {
-          method: "POST",
-          body: new URLSearchParams({ data: query })
-        });
-        if (!response.ok) continue;
-        data = await response.json();
-        break;
-      } catch (_) {
-        console.log("Attraction server failed:", server);
-      }
+    const data = await fetchOverpassWithRetry(query);
+    writeJsonCache("travelMateAttrCache", cacheKey, data.elements || []);
+    renderAttractionCards(data.elements || [], contextPlace, container);
+    setSourceBadge("attrStatusBadge", "Live", "live");
+  } catch (_) {
+    if (cached) {
+      setSourceBadge("attrStatusBadge", "Cached", "cached");
+    } else {
+      setSourceBadge("attrStatusBadge", "Unavailable", "offline");
+      container.innerHTML = `
+        <div class="empty-shelf-card">
+          <p class="muted-copy">Nearby attractions servers are temporarily busy.</p>
+          <button type="button" class="btn btn-ghost" onclick="retryNearbyAttractions()">Try Again</button>
+        </div>
+      `;
     }
-
-    if (!data || !Array.isArray(data.elements)) {
-      throw new Error("All attraction servers are unavailable");
-    }
-
-    attractionsList.innerHTML = "";
-    const attractions = data.elements.slice(0, 25);
-
-    if (attractions.length === 0) {
-      attractionsList.textContent = "No nearby attractions found.";
-      return;
-    }
-
-    attractions.forEach((item) => {
-      const placeTitle = item.tags?.name || "Tourist attraction";
-      const fallbackArt = makeOfflineArtwork(placeTitle);
-
-      const card = document.createElement("div");
-      card.className = "attraction-card";
-
-      const image = document.createElement("img");
-      image.alt = placeTitle;
-      image.className = "attraction-image";
-      image.loading = "lazy";
-      image.src = fallbackArt;
-      image.onerror = () => {
-        image.onerror = null;
-        image.src = fallbackArt;
-      };
-
-      getAttractionImage(placeTitle, contextPlace).then((imageUrl) => {
-        if (imageUrl) image.src = imageUrl;
-      });
-
-      const name = document.createElement("h3");
-      name.textContent = placeTitle;
-
-      const category = document.createElement("p");
-      category.textContent =
-        item.tags?.tourism ||
-        item.tags?.historic ||
-        item.tags?.leisure ||
-        item.tags?.natural ||
-        item.tags?.building ||
-        "Tourist attraction";
-
-      card.append(image, name, category);
-
-      const lat = item.lat ?? item.center?.lat;
-      const lon = item.lon ?? item.center?.lon;
-
-      if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lon))) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = "View on Map";
-        button.addEventListener("click", () => {
-          switchTravelMatePage("map", { skipScroll: true });
-          setTimeout(() => {
-            if (!map) return;
-            map.invalidateSize();
-            updateMapCoverageBanner();
-            map.flyTo([Number(lat), Number(lon)], 16);
-            L.marker([Number(lat), Number(lon)])
-              .addTo(poiMarkersGroup || map)
-              .bindPopup(`<b>${escapeHtml(placeTitle)}</b>`)
-              .openPopup();
-            document.getElementById("travelMap").scrollIntoView({
-              behavior: "smooth",
-              block: "center"
-            });
-          }, 90);
-        });
-        card.appendChild(button);
-      }
-
-      attractionsList.appendChild(card);
-    });
-  } catch (error) {
-    console.error("Attraction error:", error);
-    attractionsList.textContent =
-      "Unable to load attractions right now. Check your connection and try again.";
   }
 }
+
+// ------------------------------------------------------------
+// Nearby Facilities (Fast: Debounced + Abort Stale + Cached + Skeletons)
+// ------------------------------------------------------------
+function scheduleNearbyFacilities() {
+  clearTimeout(facilitiesDebounceTimer);
+  facilitiesDebounceTimer = setTimeout(() => {
+    if (Number.isFinite(Number(window.currentLatitude)) && Number.isFinite(Number(window.currentLongitude))) {
+      loadNearbyFacilities(window.currentLatitude, window.currentLongitude);
+    }
+  }, 260);
+}
+window.scheduleNearbyFacilities = scheduleNearbyFacilities;
+
+const FACILITY_LABELS = {
+  food: "Restaurant / Café",
+  hotel: "Hotel / Stay",
+  hospital: "Hospital / Clinic",
+  pharmacy: "Pharmacy",
+  atm: "ATM",
+  transport: "Transit Station"
+};
+
+function renderFacilityCards(elements, type, container, originLat, originLon) {
+  container.innerHTML = "";
+  const list = elements.slice(0, 20);
+  if (list.length === 0) {
+    container.innerHTML = `<p class="muted-copy">No nearby ${escapeHtml(FACILITY_LABELS[type] || "places")} found within 5 km.</p>`;
+    return;
+  }
+
+  const labelFallback = FACILITY_LABELS[type] || "Local Place";
+  list.forEach((item) => {
+    const lat = item.lat ?? item.center?.lat;
+    const lon = item.lon ?? item.center?.lon;
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return;
+
+    const name = sanitizePlaceTitle(item.tags || {}, labelFallback);
+    const street = sanitizeUiLabel(item.tags?.["addr:street"] || item.tags?.["addr:suburb"], "");
+    const distKm = (calculateGPSDistance(originLat, originLon, Number(lat), Number(lon)) / 1000).toFixed(1);
+
+    const card = document.createElement("div");
+    card.className = "facility-card";
+
+    const heading = document.createElement("h3");
+    heading.textContent = name;
+
+    const meta = document.createElement("p");
+    meta.textContent = [street || labelFallback, `${distKm} km away`].join(" · ");
+
+    const actions = document.createElement("div");
+    actions.className = "card-btn-row";
+
+    const mapBtn = document.createElement("button");
+    mapBtn.type = "button";
+    mapBtn.textContent = "View on Map";
+    mapBtn.addEventListener("click", () => {
+      switchTravelMatePage("map", { skipScroll: true });
+      setTimeout(() => {
+        map?.invalidateSize();
+        map?.flyTo([Number(lat), Number(lon)], 16);
+        L.marker([Number(lat), Number(lon)], { icon: makeCustomPin("#179E5E") })
+          .addTo(poiMarkersGroup || map)
+          .on("click", () => openMapPlaceCard({ name, badge: labelFallback, subtitle: street, lat, lon }));
+        openMapPlaceCard({ name, badge: labelFallback, subtitle: street, lat, lon });
+        document.getElementById("travelMap")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 90);
+    });
+
+    const dirBtn = document.createElement("button");
+    dirBtn.type = "button";
+    dirBtn.textContent = "Directions";
+    dirBtn.addEventListener("click", () => startDirectionsTo(name));
+
+    actions.append(mapBtn, dirBtn);
+    card.append(heading, meta, actions);
+    container.appendChild(card);
+  });
+}
+
+async function loadNearbyFacilities(latitude, longitude) {
+  const list = document.getElementById("facilitiesList");
+  const type = document.getElementById("facilityType")?.value || "food";
+  if (!list) return;
+
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    list.innerHTML = '<p class="muted-copy">Search a location or start GPS first to find nearby places.</p>';
+    return;
+  }
+
+  const cacheKey = `${type}|${lat.toFixed(2)}|${lon.toFixed(2)}`;
+  const cached = readJsonCache("travelMateFacCache")[cacheKey];
+
+  if (cached) {
+    renderFacilityCards(cached.items, type, list, lat, lon);
+    setSourceBadge("facStatusBadge", "Cached", "cached");
+    if (!navigator.onLine) return;
+  } else if (!navigator.onLine) {
+    setSourceBadge("facStatusBadge", "Offline", "offline");
+    list.innerHTML = '<p class="muted-copy">Offline — no cached results saved for this facility type here.</p>';
+    return;
+  } else {
+    renderSkeletonCards(list, 4);
+    setSourceBadge("facStatusBadge", "Loading…", "loading");
+  }
+
+  if (facilitiesAbortController) facilitiesAbortController.abort();
+  facilitiesAbortController = new AbortController();
+  const signal = facilitiesAbortController.signal;
+
+  const filters = {
+    food: '["amenity"~"restaurant|cafe|fast_food"]',
+    hotel: '["tourism"~"hotel|hostel|guest_house"]',
+    hospital: '["amenity"~"hospital|clinic"]',
+    pharmacy: '["amenity"="pharmacy"]',
+    atm: '["amenity"="atm"]'
+  };
+
+  const clause =
+    type === "transport"
+      ? `
+          node(around:4500,${lat},${lon})["railway"="station"];
+          node(around:4500,${lat},${lon})["amenity"="bus_station"];
+        `
+      : `
+          node(around:4500,${lat},${lon})${filters[type]};
+          way(around:4500,${lat},${lon})${filters[type]};
+        `;
+
+  const query = `[out:json][timeout:18];(${clause});out center tags 25;`;
+
+  try {
+    const data = await fetchOverpassWithRetry(query, signal, 9000);
+    if (signal.aborted) return;
+    writeJsonCache("travelMateFacCache", cacheKey, data.elements || [], 40);
+    renderFacilityCards(data.elements || [], type, list, lat, lon);
+    setSourceBadge("facStatusBadge", "Live", "live");
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    if (cached) {
+      setSourceBadge("facStatusBadge", "Cached", "cached");
+    } else {
+      setSourceBadge("facStatusBadge", "Unavailable", "offline");
+      list.innerHTML = '<p class="muted-copy">Facility search timed out. Please try again in a moment.</p>';
+    }
+  }
+}
+window.loadNearbyFacilities = loadNearbyFacilities;
 
 // ------------------------------------------------------------
 // Worldwide Location Search
 // ------------------------------------------------------------
 async function searchLocation() {
-  const searchText = document.getElementById("locationSearch").value.trim();
-
+  const searchText = document.getElementById("locationSearch")?.value.trim();
   if (!searchText) {
-    window.alert("Please enter a location!");
+    window.showToast?.("Please enter a location!");
     return;
   }
 
-  try {
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(searchText)}&limit=5`
-    );
-    if (!response.ok) throw new Error("Location search failed.");
+  setMapStatusBanner(`Searching for "${searchText}"...`, false);
+  const found = await resolvePlaceCoordinates(searchText);
+  if (!found) {
+    setMapStatusBanner(`Could not find "${searchText}"`, true);
+    window.showToast?.("Location not found or offline.");
+    return;
+  }
 
-    const results = await response.json();
-    if (!Array.isArray(results) || results.length === 0) {
-      window.alert("Location not found. Try another search!");
-      return;
-    }
+  window.currentLatitude = found.lat;
+  window.currentLongitude = found.lon;
 
-    const place = results[0];
-    const latitude = Number(place.lat);
-    const longitude = Number(place.lon);
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      throw new Error("Location coordinates weren't found.");
-    }
-
-    const newDestinations = [];
-
-    results.forEach((result) => {
-      const rLat = Number(result.lat);
-      const rLon = Number(result.lon);
-      if (!Number.isFinite(rLat) || !Number.isFinite(rLon)) return;
-
-      const newDestination = {
-        name: result.name || searchText,
-        country: result.display_name,
-        description: "Explore this location and discover its attractions.",
-        entryFee: "Information not available",
-        bestTime: "Information not available",
-        coordinates: [rLat, rLon]
-      };
-
-      const alreadyExists = destinations.some(
-        (item) => item.name.toLowerCase() === newDestination.name.toLowerCase()
-      );
-
-      if (!alreadyExists) {
-        destinations.push(newDestination);
-        newDestinations.push(newDestination);
-      }
-    });
-
-    if (newDestinations.length > 0) {
-      await saveDestinations(newDestinations);
-    }
-
+  const cleanName = searchText.charAt(0).toUpperCase() + searchText.slice(1);
+  if (!destinations.some((d) => (d.name || "").toLowerCase() === cleanName.toLowerCase())) {
+    const newDest = {
+      name: cleanName,
+      country: sanitizeUiLabel(found.label, cleanName),
+      description: "Saved from worldwide map search.",
+      entryFee: "Varies",
+      bestTime: "Year-round",
+      coordinates: [found.lat, found.lon]
+    };
+    destinations.push(newDest);
+    try { await saveDestinations([newDest]); } catch (_) {}
     displayDestinations(destinations);
     updateBentoWidgets();
-
-    window.currentLatitude = latitude;
-    window.currentLongitude = longitude;
-
-    switchTravelMatePage("map", { skipScroll: true });
-
-    setTimeout(() => {
-      if (!map) return;
-      map.invalidateSize();
-      if (searchMarkersGroup) searchMarkersGroup.clearLayers();
-      map.flyTo([latitude, longitude], 12);
-      updateMapCoverageBanner();
-
-      L.marker([latitude, longitude])
-        .addTo(searchMarkersGroup || map)
-        .bindPopup(`<b>${escapeHtml(place.display_name)}</b>`)
-        .openPopup();
-
-      document.getElementById("travelMap").scrollIntoView({
-        behavior: "smooth",
-        block: "center"
-      });
-    }, 90);
-
-    loadNearbyAttractions(latitude, longitude, place.name || searchText);
-  } catch (error) {
-    console.error("Location search error:", error);
-    window.alert("Unable to search. Please check your internet connection.");
   }
+
+  switchTravelMatePage("map", { skipScroll: true });
+  setTimeout(() => {
+    map?.invalidateSize();
+    searchMarkersGroup?.clearLayers();
+    map?.flyTo([found.lat, found.lon], 12, { duration: 0.85 });
+    updateMapCoverageBanner();
+
+    L.marker([found.lat, found.lon], { icon: makeCustomPin("#CA603D") })
+      .addTo(searchMarkersGroup || map)
+      .on("click", () => openMapPlaceCard({ name: cleanName, badge: "Search Result", subtitle: found.label, lat: found.lat, lon: found.lon }));
+
+    openMapPlaceCard({ name: cleanName, badge: found.cached ? "Cached" : "Found", subtitle: found.label, lat: found.lat, lon: found.lon });
+  }, 90);
+
+  loadNearbyAttractions(found.lat, found.lon, cleanName);
+  loadNearbyFacilities(found.lat, found.lon);
 }
 
-const locationSearchBtnEl = document.getElementById("locationSearchBtn");
-if (locationSearchBtnEl) locationSearchBtnEl.addEventListener("click", searchLocation);
-
-const locationSearchEl = document.getElementById("locationSearch");
-if (locationSearchEl) {
-  locationSearchEl.addEventListener("keypress", function (event) {
-    if (event.key === "Enter") searchLocation();
-  });
-}
+document.getElementById("locationSearchBtn")?.addEventListener("click", searchLocation);
+document.getElementById("locationSearch")?.addEventListener("keypress", (event) => {
+  if (event.key === "Enter") searchLocation();
+});
 
 initializeTravelMap();
 
 // ------------------------------------------------------------
-// Weather
+// MODULE 1: Distance Calculator (Offline Haversine Fallback + Online OSRM)
+// ------------------------------------------------------------
+async function calculateDistance() {
+  const start = document.getElementById("startLocation").value.trim();
+  const end = document.getElementById("endLocation").value.trim();
+  const result = document.getElementById("distanceResult");
+
+  if (!start || !end) {
+    result.innerHTML = "<p>Please enter both starting location and destination.</p>";
+    return;
+  }
+
+  result.innerHTML = "<p>Calculating distance...</p>";
+
+  const origin = await resolvePlaceCoordinates(start);
+  const destination = await resolvePlaceCoordinates(end);
+
+  if (!origin || !destination) {
+    result.innerHTML = "<p>Could not find coordinates for one or both locations. Connect once to look them up.</p>";
+    return;
+  }
+
+  if (navigator.onLine) {
+    try {
+      const routeResponse = await fetch(
+        `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${destination.lon},${destination.lat}?overview=full&geometries=geojson`
+      );
+      if (routeResponse.ok) {
+        const routeData = await routeResponse.json();
+        if (routeData.routes?.length) {
+          const route = routeData.routes[0];
+          const distance = (route.distance / 1000).toFixed(2);
+          const totalMinutes = Math.round(route.duration / 60);
+          const hours = Math.floor(totalMinutes / 60);
+          const minutes = totalMinutes % 60;
+
+          if (map && route.geometry?.coordinates) {
+            const coords = route.geometry.coordinates.map((pt) => [pt[1], pt[0]]);
+            if (gpsRouteLine) map.removeLayer(gpsRouteLine);
+            searchMarkersGroup?.clearLayers();
+
+            gpsRouteLine = L.polyline(coords, { color: "#257BD1", weight: 5, opacity: 0.92 }).addTo(map);
+            L.marker([origin.lat, origin.lon], { icon: makeCustomPin("#179E5E") }).addTo(searchMarkersGroup || map);
+            L.marker([destination.lat, destination.lon], { icon: makeCustomPin("#CA603D") }).addTo(searchMarkersGroup || map);
+            map.invalidateSize();
+            map.fitBounds(gpsRouteLine.getBounds(), { padding: [36, 36] });
+          }
+
+          result.innerHTML = `
+            <span class="source-badge is-live">Live Road Route</span>
+            <h3 style="margin-top:0.35rem;">${distance} km</h3>
+            <p>${escapeHtml(start)} → ${escapeHtml(end)}</p>
+            <p>Est. driving time: <strong>${hours > 0 ? hours + "h " : ""}${minutes}m</strong></p>
+          `;
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Offline Haversine fallback
+  const straightKm = calculateGPSDistance(origin.lat, origin.lon, destination.lat, destination.lon) / 1000;
+  const estDriveMin = Math.max(1, Math.round((straightKm * 1.25 / 45) * 60));
+  const hrs = Math.floor(estDriveMin / 60);
+  const mins = estDriveMin % 60;
+
+  if (map) {
+    if (gpsRouteLine) map.removeLayer(gpsRouteLine);
+    searchMarkersGroup?.clearLayers();
+    gpsRouteLine = L.polyline([[origin.lat, origin.lon], [destination.lat, destination.lon]], {
+      color: "#CA603D",
+      weight: 4,
+      dashArray: "8 8"
+    }).addTo(map);
+    L.marker([origin.lat, origin.lon], { icon: makeCustomPin("#179E5E") }).addTo(searchMarkersGroup || map);
+    L.marker([destination.lat, destination.lon], { icon: makeCustomPin("#CA603D") }).addTo(searchMarkersGroup || map);
+    map.invalidateSize();
+    map.fitBounds(gpsRouteLine.getBounds(), { padding: [36, 36] });
+  }
+
+  result.innerHTML = `
+    <span class="source-badge is-cached">Offline Straight-Line Estimate</span>
+    <h3 style="margin-top:0.35rem;">${straightKm.toFixed(1)} km (direct)</h3>
+    <p>${escapeHtml(start)} → ${escapeHtml(end)}</p>
+    <p>Rough drive estimate: <strong>${hrs > 0 ? hrs + "h " : ""}${mins}m</strong></p>
+  `;
+}
+
+// ------------------------------------------------------------
+// MODULE 2: Visual Live GPS & Turn-by-Turn Navigation Cards
+// ------------------------------------------------------------
+let gpsWatchId = null;
+let currentLocationMarker = null;
+let gpsRouteLine = null;
+let navigationDestination = null;
+let navigationLastPosition = null;
+let navigationTravelledMeters = 0;
+let navigationArrived = false;
+
+function updateGpsChips({ state = "Not started", accuracy = "—", speed = "—" }) {
+  const statusEl = document.getElementById("gpsStatus");
+  const pill = document.getElementById("gpsLivePill");
+  if (pill) {
+    pill.textContent = state === "Active" ? "GPS Active" : state;
+    pill.classList.toggle("is-gps-on", state === "Active");
+  }
+  if (statusEl) {
+    statusEl.innerHTML = `
+      <div class="gps-stat-chip"><span>Status</span><strong>${escapeHtml(state)}</strong></div>
+      <div class="gps-stat-chip"><span>Accuracy</span><strong>${escapeHtml(accuracy)}</strong></div>
+      <div class="gps-stat-chip"><span>Speed</span><strong>${escapeHtml(speed)}</strong></div>
+    `;
+  }
+}
+
+function getCurrentLocation() {
+  if (!navigator.geolocation) {
+    updateGpsChips({ state: "Unsupported" });
+    return;
+  }
+
+  updateGpsChips({ state: "Locating…" });
+  if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+
+  gpsWatchId = navigator.geolocation.watchPosition(
+    (position) => {
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+      window.currentLatitude = lat;
+      window.currentLongitude = lon;
+
+      try {
+        localStorage.setItem("travelMateLastGPS", JSON.stringify({ lat, lon, savedAt: Date.now() }));
+      } catch (_) {}
+
+      if (map) {
+        if (currentLocationMarker) {
+          currentLocationMarker.setLatLng([lat, lon]);
+        } else {
+          currentLocationMarker = L.marker([lat, lon], { icon: makeCustomPin("#257BD1", true) })
+            .addTo(map)
+            .on("click", () => openMapPlaceCard({ name: "Your Location", badge: "Live GPS", subtitle: `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon }));
+        }
+        map.invalidateSize();
+        map.setView([lat, lon], 15);
+        updateMapCoverageBanner();
+      }
+
+      const acc = position.coords.accuracy ? `±${Math.round(position.coords.accuracy)} m` : "Good";
+      const spd = position.coords.speed !== null ? `${(position.coords.speed * 3.6).toFixed(1)} km/h` : "0 km/h";
+      updateGpsChips({ state: "Active", accuracy: acc, speed: spd });
+      updateNavigationProgress(lat, lon);
+    },
+    (error) => {
+      updateGpsChips({ state: "Issue" });
+      window.showToast?.("Location issue: " + error.message);
+    },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+  );
+}
+
+function stopGPSTracking() {
+  if (gpsWatchId !== null) {
+    navigator.geolocation.clearWatch(gpsWatchId);
+    gpsWatchId = null;
+  }
+  updateGpsChips({ state: "Stopped" });
+}
+
+function maneuverArrow(type, modifier = "") {
+  if (type === "arrive") return "⚑";
+  if (type === "depart") return "▶";
+  if (type === "roundabout" || type === "rotary") return "↻";
+  if (type === "uturn") return "↶";
+  if (modifier.includes("left")) return "↰";
+  if (modifier.includes("right")) return "↱";
+  return "↑";
+}
+
+async function getDirectionsFromGPS() {
+  const result = document.getElementById("gpsNavResult") || document.getElementById("distanceResult");
+  const destinationName = (
+    document.getElementById("gpsNavDestination")?.value ||
+    document.getElementById("endLocation")?.value ||
+    ""
+  ).trim();
+
+  if (!destinationName) {
+    result.innerHTML = "<p>Please enter your destination.</p>";
+    return;
+  }
+
+  restoreLastKnownGPS();
+  if (!Number.isFinite(Number(window.currentLatitude))) {
+    result.innerHTML = "<p>Tap <strong>Start Live GPS</strong> first so we know your starting point.</p>";
+    return;
+  }
+
+  result.innerHTML = "<p>Finding live navigation route...</p>";
+
+  const dest = await resolvePlaceCoordinates(destinationName);
+  if (!dest) {
+    result.innerHTML = "<p>Could not find that destination right now.</p>";
+    return;
+  }
+
+  const startLat = Number(window.currentLatitude);
+  const startLon = Number(window.currentLongitude);
+
+  if (!navigator.onLine) {
+    const directKm = (calculateGPSDistance(startLat, startLon, dest.lat, dest.lon) / 1000).toFixed(1);
+    result.innerHTML = `
+      <span class="source-badge is-cached">Offline Direct Bearing</span>
+      <h4 style="margin:0.35rem 0;">${directKm} km straight-line to ${escapeHtml(destinationName)}</h4>
+      <p class="muted-copy">Turn-by-turn road instructions require internet connectivity.</p>
+    `;
+    return;
+  }
+
+  try {
+    const routeResponse = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${startLon},${startLat};${dest.lon},${dest.lat}?overview=full&geometries=geojson&steps=true`
+    );
+    if (!routeResponse.ok) throw new Error("No route found between those stops.");
+
+    const routeData = await routeResponse.json();
+    if (!routeData.routes?.length) throw new Error("No route found between those stops.");
+
+    const route = routeData.routes[0];
+    navigationDestination = { lat: dest.lat, lon: dest.lon };
+    navigationLastPosition = { lat: startLat, lon: startLon };
+    navigationTravelledMeters = 0;
+    navigationArrived = false;
+
+    const coordinates = route.geometry.coordinates.map((pt) => [pt[1], pt[0]]);
+    if (map) {
+      if (gpsRouteLine) map.removeLayer(gpsRouteLine);
+      gpsRouteLine = L.polyline(coordinates, { color: "#257BD1", weight: 6, opacity: 0.92 }).addTo(map);
+      L.marker([dest.lat, dest.lon], { icon: makeCustomPin("#CA603D") }).addTo(searchMarkersGroup || map);
+      map.invalidateSize();
+      map.fitBounds(gpsRouteLine.getBounds(), { padding: [36, 36] });
+    }
+
+    const distance = (route.distance / 1000).toFixed(1);
+    const minutes = Math.round(route.duration / 60);
+
+    const stepCards = [];
+    route.legs.forEach((leg) => {
+      leg.steps.forEach((step) => {
+        const m = step.maneuver;
+        const icon = maneuverArrow(m.type, m.modifier || "");
+        let label = "Continue";
+        if (m.type === "depart") label = "Start journey";
+        else if (m.type === "arrive") label = "Arrive at destination";
+        else if (m.type === "turn") label = `Turn ${m.modifier || "ahead"}`;
+        else if (m.type === "roundabout" || m.type === "rotary") label = "Take roundabout";
+        else if (m.type === "uturn") label = "Make a U-turn";
+        else if (m.type === "merge") label = `Merge ${m.modifier || ""}`.trim();
+        else if (m.type === "fork") label = `Keep ${m.modifier || ""}`.trim();
+        const road = step.name ? ` onto ${step.name}` : "";
+        const distTxt = step.distance >= 1000 ? `${(step.distance / 1000).toFixed(1)} km` : `${Math.round(step.distance)} m`;
+        stepCards.push(`
+          <div class="nav-step-card">
+            <span class="nav-step-icon" aria-hidden="true">${icon}</span>
+            <div class="nav-step-text">
+              <strong>${escapeHtml(label + road)}</strong>
+              <small>${distTxt}</small>
+            </div>
+          </div>
+        `);
+      });
+    });
+
+    result.innerHTML = `
+      <div class="nav-summary-bar">
+        <div>
+          <strong>${distance} km · ${minutes} min</strong>
+          <small>Live route to ${escapeHtml(destinationName)}</small>
+        </div>
+        <span class="source-badge is-live">Active</span>
+      </div>
+      <div id="navigationProgress" class="nav-progress-strip">
+        <span>Travelled: 0.00 km</span>
+        <span>Remaining: ${distance} km</span>
+      </div>
+      <div class="nav-steps-list">${stepCards.join("")}</div>
+    `;
+  } catch (error) {
+    result.innerHTML = `<p>${escapeHtml(error.message || "Unable to fetch directions.")}</p>`;
+  }
+}
+
+function calculateGPSDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function updateNavigationProgress(lat, lon) {
+  if (!navigationDestination || navigationArrived) return;
+  if (navigationLastPosition) {
+    navigationTravelledMeters += calculateGPSDistance(navigationLastPosition.lat, navigationLastPosition.lon, lat, lon);
+  }
+  navigationLastPosition = { lat, lon };
+  const remaining = calculateGPSDistance(lat, lon, navigationDestination.lat, navigationDestination.lon);
+  const box = document.getElementById("navigationProgress");
+  if (box) {
+    box.innerHTML = `
+      <span>Travelled: ${(navigationTravelledMeters / 1000).toFixed(2)} km</span>
+      <span>Remaining: ${(remaining / 1000).toFixed(2)} km</span>
+    `;
+  }
+  if (remaining <= 50) {
+    navigationArrived = true;
+    window.showToast?.("You have reached your destination!");
+  }
+}
+
+// ------------------------------------------------------------
+// Weather (Tools tab)
 // ------------------------------------------------------------
 async function getWeather() {
   const location = document.getElementById("weatherLocation").value.trim();
   const result = document.getElementById("weatherResult");
-
   if (!location) {
-    result.innerHTML = "<p>Please enter a destination!</p>";
+    result.innerHTML = "<p>Please enter a destination.</p>";
     return;
   }
 
@@ -1061,9 +2008,8 @@ async function getWeather() {
       `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location)}&count=1&language=en&format=json`
     );
     if (!geoResponse.ok) throw new Error("Weather lookup failed.");
-
     const geoData = await geoResponse.json();
-    if (!geoData.results || geoData.results.length === 0) {
+    if (!geoData.results?.length) {
       result.innerHTML = "<p>We couldn't find that place.</p>";
       return;
     }
@@ -1074,122 +2020,31 @@ async function getWeather() {
     );
     if (!weatherResponse.ok) throw new Error("Weather data unavailable.");
 
-    const weatherData = await weatherResponse.json();
-    const weather = weatherData.current;
-
+    const w = (await weatherResponse.json()).current;
     result.innerHTML = `
       <h3>${escapeHtml(place.name)}, ${escapeHtml(place.country || "")}</h3>
-      <h2>${escapeHtml(weather.temperature_2m)}°C</h2>
-      <p>Feels Like: ${escapeHtml(weather.apparent_temperature)}°C</p>
-      <p>Humidity: ${escapeHtml(weather.relative_humidity_2m)}%</p>
-      <p>Wind Speed: ${escapeHtml(weather.wind_speed_10m)} km/h</p>
-      <p>Precipitation: ${escapeHtml(weather.precipitation)} mm</p>
+      <h2>${escapeHtml(w.temperature_2m)}°C</h2>
+      <p>Feels Like: ${escapeHtml(w.apparent_temperature)}°C · Humidity: ${escapeHtml(w.relative_humidity_2m)}%</p>
+      <p>Wind: ${escapeHtml(w.wind_speed_10m)} km/h · Precipitation: ${escapeHtml(w.precipitation)} mm</p>
     `;
 
-    window.__tmLastWeather = {
-      temp: weather.temperature_2m,
-      place: `${place.name} · Feels ${weather.apparent_temperature}°C`
-    };
+    window.__tmLastWeather = { temp: w.temperature_2m, place: `${place.name} · Feels ${w.apparent_temperature}°C` };
+    localStorage.setItem("travelMateLastWeather", JSON.stringify(window.__tmLastWeather));
     updateBentoWidgets();
-  } catch (error) {
+  } catch (_) {
+    try {
+      const cached = JSON.parse(localStorage.getItem("travelMateLastWeather"));
+      if (cached) {
+        result.innerHTML = `<span class="source-badge is-cached">Last Cached Weather</span><h2>${escapeHtml(cached.temp)}°C</h2><p>${escapeHtml(cached.place)}</p>`;
+        return;
+      }
+    } catch (_) {}
     result.innerHTML = "<p>Unable to fetch weather. Check your internet connection.</p>";
-    console.error(error);
   }
 }
 
 // ------------------------------------------------------------
-// P0 #3: Distance & Route Calculator (draws route polyline!)
-// ------------------------------------------------------------
-async function calculateDistance() {
-  const start = document.getElementById("startLocation").value.trim();
-  const end = document.getElementById("endLocation").value.trim();
-  const result = document.getElementById("distanceResult");
-
-  if (!start || !end) {
-    result.innerHTML = "<p>Please enter both locations!</p>";
-    return;
-  }
-
-  if (!navigator.onLine) {
-    result.innerHTML = "<p>You're offline. Calculating new routes requires an internet connection.</p>";
-    return;
-  }
-
-  result.innerHTML = "<p>Calculating route...</p>";
-
-  try {
-    async function getCoordinates(place) {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(place)}`
-      );
-      if (!response.ok) throw new Error("Unable to look up " + place);
-
-      const data = await response.json();
-      if (!Array.isArray(data) || !data.length) {
-        throw new Error(place + " not found!");
-      }
-
-      const lat = Number(data[0].lat);
-      const lon = Number(data[0].lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        throw new Error("Location coordinates weren't found for " + place);
-      }
-
-      return { lat, lon };
-    }
-
-    const origin = await getCoordinates(start);
-    const destination = await getCoordinates(end);
-
-    const routeResponse = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${destination.lon},${destination.lat}?overview=full&geometries=geojson`
-    );
-    if (!routeResponse.ok) throw new Error("Unable to calculate route right now.");
-
-    const routeData = await routeResponse.json();
-    if (!routeData.routes || !routeData.routes.length) {
-      throw new Error("No route found between those stops.");
-    }
-
-    const route = routeData.routes[0];
-    const distance = (route.distance / 1000).toFixed(2);
-    const totalMinutes = Math.round(route.duration / 60);
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-
-    if (map && route.geometry && Array.isArray(route.geometry.coordinates)) {
-      const coords = route.geometry.coordinates.map((pt) => [pt[1], pt[0]]);
-      if (gpsRouteLine) map.removeLayer(gpsRouteLine);
-      if (searchMarkersGroup) searchMarkersGroup.clearLayers();
-
-      gpsRouteLine = L.polyline(coords, { color: "#257BD1", weight: 5, opacity: 0.9 }).addTo(map);
-      L.marker([origin.lat, origin.lon]).addTo(searchMarkersGroup || map).bindPopup(`<b>Start:</b> ${escapeHtml(start)}`);
-      L.marker([destination.lat, destination.lon]).addTo(searchMarkersGroup || map).bindPopup(`<b>End:</b> ${escapeHtml(end)}`);
-
-      switchTravelMatePage("map", { skipScroll: true });
-      setTimeout(() => {
-        map.invalidateSize();
-        updateMapCoverageBanner();
-        map.fitBounds(gpsRouteLine.getBounds(), { padding: [36, 36] });
-      }, 120);
-    }
-
-    result.innerHTML = `
-      <h3>Route Details</h3>
-      <p>From: ${escapeHtml(start)}</p>
-      <p>To: ${escapeHtml(end)}</p>
-      <h2>${distance} km</h2>
-      <p>Estimated time: ${hours > 0 ? hours + " hours " : ""}${minutes} minutes</p>
-      <p>Travel mode: Driving · Route shown on map.</p>
-    `;
-  } catch (error) {
-    result.innerHTML = `<p>${escapeHtml(error.message || "Unable to calculate route. Check your internet connection.")}</p>`;
-    console.error(error);
-  }
-}
-
-// ------------------------------------------------------------
-// P0 #1: Clean Translator + Offline Dictionary + Cache
+// Dedicated Translator + Offline Phrasebook
 // ------------------------------------------------------------
 const OFFLINE_DICTIONARY = {
   "hello": { ta: "வணக்கம்", hi: "नमस्ते", fr: "Bonjour", es: "Hola" },
@@ -1217,43 +2072,20 @@ const OFFLINE_DICTIONARY = {
 };
 
 function normalizePhraseKey(text) {
-  return String(text || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[.!?,;:]+$/g, "")
-    .replace(/\s+/g, " ");
-}
-
-function getTranslationCache() {
-  try {
-    return JSON.parse(localStorage.getItem("travelMateTranslations")) || {};
-  } catch (_) {
-    return {};
-  }
-}
-
-function saveTranslationCache(key, value) {
-  try {
-    const cache = getTranslationCache();
-    cache[key] = value;
-    const keys = Object.keys(cache);
-    if (keys.length > 150) delete cache[keys[0]];
-    localStorage.setItem("travelMateTranslations", JSON.stringify(cache));
-  } catch (_) {}
+  return String(text || "").toLowerCase().trim().replace(/[.!?,;:]+$/g, "").replace(/\s+/g, " ");
 }
 
 function lookupOfflineTranslation(text, fromLang, toLang) {
   const norm = normalizePhraseKey(text);
   if (!norm) return null;
-
-  const cache = getTranslationCache();
-  const cacheKey = `${fromLang}|${toLang}|${norm}`;
-  if (cache[cacheKey]) return { text: cache[cacheKey], source: "Cached offline" };
-
+  try {
+    const cache = JSON.parse(localStorage.getItem("travelMateTranslations")) || {};
+    const hit = cache[`${fromLang}|${toLang}|${norm}`];
+    if (hit) return { text: hit, source: "Cached offline" };
+  } catch (_) {}
   if (fromLang === "en" && OFFLINE_DICTIONARY[norm]?.[toLang]) {
     return { text: OFFLINE_DICTIONARY[norm][toLang], source: "Offline phrasebook" };
   }
-
   if (toLang === "en") {
     for (const [enPhrase, langMap] of Object.entries(OFFLINE_DICTIONARY)) {
       if (langMap[fromLang] && normalizePhraseKey(langMap[fromLang]) === norm) {
@@ -1261,22 +2093,20 @@ function lookupOfflineTranslation(text, fromLang, toLang) {
       }
     }
   }
-
   return null;
 }
 
-function isBadTranslationOutput(sourceText, candidate) {
-  const src = String(sourceText || "").trim();
-  const out = String(candidate || "").trim();
-  if (!out) return true;
-  const lower = out.toLowerCase();
+function isBadTranslationOutput(src, out) {
+  const s = String(src || "").trim();
+  const o = String(out || "").trim();
+  if (!o) return true;
+  const lower = o.toLowerCase();
   return (
     lower.includes("mymemory warning") ||
     lower.includes("query length limit") ||
     lower.includes("invalid language pair") ||
     lower.includes("quota finished") ||
-    lower.includes("please select two distinct languages") ||
-    (src.split(/\s+/).length >= 2 && /^[a-z]{1,2}$/i.test(out))
+    (s.split(/\s+/).length >= 2 && /^[a-z]{1,2}$/i.test(o))
   );
 }
 
@@ -1291,133 +2121,86 @@ function renderTranslationResult(text, badgeLabel, isOffline = false) {
 }
 
 function swapTranslationLanguages() {
-  const fromEl = document.getElementById("sourceLanguage");
-  const toEl = document.getElementById("targetLanguage");
-  if (!fromEl || !toEl) return;
-  const temp = fromEl.value;
-  fromEl.value = toEl.value;
-  toEl.value = temp;
+  const f = document.getElementById("sourceLanguage");
+  const t = document.getElementById("targetLanguage");
+  if (!f || !t) return;
+  [f.value, t.value] = [t.value, f.value];
 }
 window.swapTranslationLanguages = swapTranslationLanguages;
 
 function copyTranslationText() {
   const text = window.__tmLastTranslation;
-  if (!text) return window.alert("Nothing to copy yet.");
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).then(() => window.alert("Translation copied!"));
-  } else {
-    window.alert("Copy isn't supported in this browser.");
-  }
+  if (!text) return window.showToast?.("Nothing to copy yet.");
+  navigator.clipboard?.writeText(text).then(() => window.showToast?.("Translation copied!"));
 }
 window.copyTranslationText = copyTranslationText;
 
 function speakTranslationText() {
   const text = window.__tmLastTranslation;
-  if (!text) return window.alert("Translate something first.");
-  if (!("speechSynthesis" in window)) return window.alert("Audio playback isn't supported here.");
-  const toLang = document.getElementById("targetLanguage")?.value || "en";
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = toLang;
+  if (!text || !("speechSynthesis" in window)) return window.showToast?.("Translate something first.");
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = document.getElementById("targetLanguage")?.value || "en";
   window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  window.speechSynthesis.speak(u);
 }
 window.speakTranslationText = speakTranslationText;
 
 function clearTranslation() {
   const input = document.getElementById("translateInput");
-  const result = document.getElementById("translationResult");
   if (input) input.value = "";
   window.__tmLastTranslation = "";
-  if (result) result.innerHTML = '<p class="muted-copy">Your translation will appear here.</p>';
+  const res = document.getElementById("translationResult");
+  if (res) res.innerHTML = '<p class="muted-copy">Your translation will appear here.</p>';
 }
 window.clearTranslation = clearTranslation;
 
 async function translateText() {
-  const inputEl = document.getElementById("translateInput");
+  const text = (document.getElementById("translateInput")?.value || "").trim();
   const fromLang = document.getElementById("sourceLanguage")?.value || "en";
   const toLang = document.getElementById("targetLanguage")?.value || "ta";
   const result = document.getElementById("translationResult");
-  const text = (inputEl?.value || "").trim();
-
-  if (!text) {
-    result.innerHTML = "<p>Please enter text to translate!</p>";
-    return;
-  }
-
-  if (fromLang === toLang) {
-    renderTranslationResult(text, "Same language selected", false);
-    return;
-  }
+  if (!text) { result.innerHTML = "<p>Please enter text to translate.</p>"; return; }
+  if (fromLang === toLang) { renderTranslationResult(text, "Same language selected", false); return; }
 
   const offlineHit = lookupOfflineTranslation(text, fromLang, toLang);
   if (!navigator.onLine) {
-    if (offlineHit) {
-      renderTranslationResult(offlineHit.text, offlineHit.source, true);
-    } else {
-      window.__tmLastTranslation = "";
-      result.innerHTML = "<p>You're offline and this phrase isn't saved yet. Connect once to translate it, or use the Offline Travel Phrasebook below.</p>";
-    }
+    if (offlineHit) renderTranslationResult(offlineHit.text, offlineHit.source, true);
+    else result.innerHTML = "<p>You're offline and this phrase isn't cached yet. Try the Offline Phrasebook below.</p>";
     return;
   }
 
   result.innerHTML = "<p>Translating...</p>";
-
   try {
-    const response = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(fromLang)}|${encodeURIComponent(toLang)}`
-    );
-
-    if (response.status === 429) throw new Error("quota");
-    if (!response.ok) throw new Error("network");
-
-    const data = await response.json();
-    const status = Number(data?.responseStatus);
-    if (status === 429) throw new Error("quota");
-
+    const resp = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${fromLang}|${toLang}`);
+    if (resp.status === 429) throw new Error("quota");
+    if (!resp.ok) throw new Error("network");
+    const data = await resp.json();
     let candidate = data?.responseData?.translatedText;
 
-    if (
-      (isBadTranslationOutput(text, candidate) ||
-        normalizePhraseKey(candidate) === normalizePhraseKey(text)) &&
-      Array.isArray(data?.matches)
-    ) {
-      const better = data.matches.find(
-        (m) =>
-          m?.translation &&
-          !isBadTranslationOutput(text, m.translation) &&
-          normalizePhraseKey(m.translation) !== normalizePhraseKey(text)
-      );
+    if ((isBadTranslationOutput(text, candidate) || normalizePhraseKey(candidate) === normalizePhraseKey(text)) && Array.isArray(data?.matches)) {
+      const better = data.matches.find((m) => m?.translation && !isBadTranslationOutput(text, m.translation) && normalizePhraseKey(m.translation) !== normalizePhraseKey(text));
       if (better) candidate = better.translation;
     }
 
-    if (status !== 200 || isBadTranslationOutput(text, candidate)) {
-      if (offlineHit) {
-        renderTranslationResult(offlineHit.text, offlineHit.source + " (fallback)", true);
-        return;
-      }
+    if (Number(data?.responseStatus) !== 200 || isBadTranslationOutput(text, candidate)) {
+      if (offlineHit) return renderTranslationResult(offlineHit.text, `${offlineHit.source} (fallback)`, true);
       throw new Error("incomplete");
     }
 
-    saveTranslationCache(`${fromLang}|${toLang}|${normalizePhraseKey(text)}`, candidate);
+    try {
+      const cache = JSON.parse(localStorage.getItem("travelMateTranslations")) || {};
+      cache[`${fromLang}|${toLang}|${normalizePhraseKey(text)}`] = candidate;
+      localStorage.setItem("travelMateTranslations", JSON.stringify(cache));
+    } catch (_) {}
     renderTranslationResult(candidate, "Live translation · Saved offline", false);
-  } catch (error) {
-    if (offlineHit) {
-      renderTranslationResult(offlineHit.text, offlineHit.source, true);
-      return;
-    }
-    window.__tmLastTranslation = "";
-    if (error.message === "quota") {
-      result.innerHTML = "<p>Translation limit reached for now. Please try again shortly or use the Offline Travel Phrasebook below.</p>";
-    } else {
-      result.innerHTML = "<p>Couldn't translate right now. Check your internet connection or use the Offline Travel Phrasebook below.</p>";
-    }
-    console.error("Translation error:", error);
+  } catch (err) {
+    if (offlineHit) return renderTranslationResult(offlineHit.text, offlineHit.source, true);
+    result.innerHTML = err.message === "quota"
+      ? "<p>Translation limit reached for now. Please retry shortly.</p>"
+      : "<p>Couldn't translate right now. Use the Offline Phrasebook below.</p>";
   }
 }
 
-// ------------------------------------------------------------
-// Offline Travel Phrasebook
-// ------------------------------------------------------------
 const travelPhrases = [
   { english: "Hello", tamil: "வணக்கம்", hindi: "नमस्ते" },
   { english: "Thank you", tamil: "நன்றி", hindi: "धन्यवाद" },
@@ -1431,14 +2214,13 @@ const travelPhrases = [
 function displayTravelPhrases() {
   const list = document.getElementById("phrasebookList");
   if (!list) return;
-
   list.innerHTML = travelPhrases
     .map(
-      (phrase) => `
+      (p) => `
         <div class="phrase-card">
-          <p><strong>English:</strong> ${escapeHtml(phrase.english)}</p>
-          <p><strong>Tamil:</strong> ${escapeHtml(phrase.tamil)}</p>
-          <p><strong>Hindi:</strong> ${escapeHtml(phrase.hindi)}</p>
+          <p><strong>English:</strong> ${escapeHtml(p.english)}</p>
+          <p><strong>Tamil:</strong> ${escapeHtml(p.tamil)}</p>
+          <p><strong>Hindi:</strong> ${escapeHtml(p.hindi)}</p>
         </div>
       `
     )
@@ -1446,250 +2228,39 @@ function displayTravelPhrases() {
 }
 
 // ------------------------------------------------------------
-// Nearby Facilities
-// ------------------------------------------------------------
-async function loadNearbyFacilities(latitude, longitude) {
-  const list = document.getElementById("facilitiesList");
-  const type = document.getElementById("facilityType").value;
-
-  if (!Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
-    list.textContent = "Please search for a destination or activate GPS first!";
-    return;
-  }
-
-  const filters = {
-    food: '["amenity"~"restaurant|cafe|fast_food"]',
-    hotel: '["tourism"~"hotel|hostel|guest_house"]',
-    hospital: '["amenity"~"hospital|clinic"]',
-    pharmacy: '["amenity"="pharmacy"]',
-    atm: '["amenity"="atm"]',
-    transport: '["railway"="station"]'
-  };
-
-  const filter = filters[type];
-  const transportClause =
-    type === "transport"
-      ? `
-          node(around:5000,${latitude},${longitude})["railway"="station"];
-          way(around:5000,${latitude},${longitude})["railway"="station"];
-          node(around:5000,${latitude},${longitude})["amenity"="bus_station"];
-          way(around:5000,${latitude},${longitude})["amenity"="bus_station"];
-        `
-      : `
-          node(around:5000,${latitude},${longitude})${filter};
-          way(around:5000,${latitude},${longitude})${filter};
-        `;
-
-  const query = `
-    [out:json][timeout:25];
-    (
-      ${transportClause}
-    );
-    out center tags;
-  `;
-
-  list.textContent = "Finding nearby facilities...";
-
-  const servers = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter"
-  ];
-
-  try {
-    let data = null;
-    for (const server of servers) {
-      try {
-        const response = await fetch(server, {
-          method: "POST",
-          body: new URLSearchParams({ data: query })
-        });
-        if (response.ok) {
-          data = await response.json();
-          break;
-        }
-      } catch (_) {
-        console.log("Facility server failed:", server);
-      }
-    }
-
-    if (!data || !Array.isArray(data.elements)) {
-      throw new Error("Facility servers are unavailable.");
-    }
-
-    list.innerHTML = "";
-    const facilities = data.elements.slice(0, 20);
-
-    if (facilities.length === 0) {
-      list.textContent = "No nearby facilities found.";
-      return;
-    }
-
-    facilities.forEach((item) => {
-      const name = item.tags?.name || "Unnamed facility";
-      const lat = item.lat ?? item.center?.lat;
-      const lon = item.lon ?? item.center?.lon;
-
-      if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return;
-
-      const card = document.createElement("div");
-      card.className = "facility-card";
-
-      const heading = document.createElement("h3");
-      heading.textContent = name;
-
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "View on Map";
-      button.onclick = () => {
-        switchTravelMatePage("map", { skipScroll: true });
-        setTimeout(() => {
-          if (!map) return;
-          const travelMap = document.getElementById("travelMap");
-          travelMap.scrollIntoView({ behavior: "smooth", block: "center" });
-          map.invalidateSize();
-          updateMapCoverageBanner();
-          map.flyTo([Number(lat), Number(lon)], 16);
-          L.marker([Number(lat), Number(lon)])
-            .addTo(poiMarkersGroup || map)
-            .bindPopup(`<b>${escapeHtml(name)}</b>`)
-            .openPopup();
-        }, 120);
-      };
-
-      card.append(heading, button);
-      list.appendChild(card);
-    });
-  } catch (error) {
-    list.textContent =
-      "Unable to load facilities right now. Check your connection and try again.";
-    console.error(error);
-  }
-}
-window.loadNearbyFacilities = loadNearbyFacilities;
-
-// ------------------------------------------------------------
-// Favourites
-// ------------------------------------------------------------
-function addToFavourites(placeName) {
-  let favourites = JSON.parse(localStorage.getItem("travelMateFavourites")) || [];
-
-  if (favourites.includes(placeName)) {
-    window.alert("Already added to Favourites!");
-    return;
-  }
-
-  favourites.push(placeName);
-  localStorage.setItem("travelMateFavourites", JSON.stringify(favourites));
-  displayFavourites();
-  updateBentoWidgets();
-  window.alert(placeName + " added to Favourites!");
-}
-
-function displayFavourites() {
-  const favouritesList = document.getElementById("favouritesList");
-  if (!favouritesList) return;
-
-  const favourites = JSON.parse(localStorage.getItem("travelMateFavourites")) || [];
-
-  if (favourites.length === 0) {
-    favouritesList.innerHTML = '<p class="muted-copy">No favourite destinations saved yet.</p>';
-    return;
-  }
-
-  favouritesList.innerHTML = "";
-
-  favourites.forEach((name) => {
-    const card = document.createElement("div");
-    card.className = "destination-card";
-
-    const heading = document.createElement("h3");
-    heading.textContent = name;
-
-    const detailsBtn = document.createElement("button");
-    detailsBtn.type = "button";
-    detailsBtn.textContent = "View Details";
-    detailsBtn.addEventListener("click", () => showDetails(name));
-
-    const mapBtn = document.createElement("button");
-    mapBtn.type = "button";
-    mapBtn.textContent = "View on Map";
-    mapBtn.addEventListener("click", () => showOnMap(name));
-
-    const removeBtn = document.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.textContent = "Remove";
-    removeBtn.addEventListener("click", () => removeFromFavourites(name));
-
-    card.append(heading, detailsBtn, mapBtn, removeBtn);
-    favouritesList.appendChild(card);
-  });
-}
-
-function removeFromFavourites(placeName) {
-  let favourites = JSON.parse(localStorage.getItem("travelMateFavourites")) || [];
-  favourites = favourites.filter((name) => name !== placeName);
-  localStorage.setItem("travelMateFavourites", JSON.stringify(favourites));
-  displayFavourites();
-  updateBentoWidgets();
-  window.alert(placeName + " removed from Favourites!");
-}
-
-// ------------------------------------------------------------
-// Trip Planner
+// Trip Planner (Tab 3) & Travel History (Expenses Tab)
 // ------------------------------------------------------------
 function addTripDestination() {
   const input = document.getElementById("tripDestination");
   const dayInput = document.getElementById("tripDay");
-
   const placeName = input.value.trim();
   const day = Number(dayInput.value);
 
-  if (placeName === "") {
-    window.alert("Please enter a destination!");
-    return;
-  }
-
-  if (!Number.isInteger(day) || day < 1) {
-    window.alert("Please enter a valid day number!");
-    return;
-  }
+  if (!placeName) return window.showToast?.("Please enter a destination!");
+  if (!Number.isInteger(day) || day < 1) return window.showToast?.("Please enter a valid day number!");
 
   const savedDates = JSON.parse(localStorage.getItem("travelMateTripDates"));
   if (savedDates && day > savedDates.totalDays) {
-    window.alert(
-      "Your trip has only " + savedDates.totalDays + " days. Please select a valid day!"
-    );
-    return;
+    return window.showToast?.(`Your trip has only ${savedDates.totalDays} days.`);
   }
 
-  let tripPlaces = JSON.parse(localStorage.getItem("travelMateTrip")) || [];
-  tripPlaces = tripPlaces.map((place) =>
-    typeof place === "string" ? { name: place, day: 1 } : place
-  );
-
-  if (tripPlaces.some((place) => place.name.toLowerCase() === placeName.toLowerCase())) {
-    window.alert("This destination is already in your trip!");
-    return;
+  let tripPlaces = (JSON.parse(localStorage.getItem("travelMateTrip")) || []).map((p) => (typeof p === "string" ? { name: p, day: 1 } : p));
+  if (tripPlaces.some((p) => p.name.toLowerCase() === placeName.toLowerCase())) {
+    return window.showToast?.("This stop is already in your trip!");
   }
 
   tripPlaces.push({ name: placeName, day });
   localStorage.setItem("travelMateTrip", JSON.stringify(tripPlaces));
-
   input.value = "";
   displayTripPlan();
   updateBentoWidgets();
-  window.alert(placeName + " added to Day " + day + "!");
+  window.showToast?.(`${placeName} added to Day ${day}!`);
 }
 
 function displayTripPlan() {
   const tripList = document.getElementById("tripList");
   if (!tripList) return;
-
-  let tripPlaces = JSON.parse(localStorage.getItem("travelMateTrip")) || [];
-  tripPlaces = tripPlaces.map((place) =>
-    typeof place === "string" ? { name: place, day: 1 } : place
-  );
+  let tripPlaces = (JSON.parse(localStorage.getItem("travelMateTrip")) || []).map((p) => (typeof p === "string" ? { name: p, day: 1 } : p));
   localStorage.setItem("travelMateTrip", JSON.stringify(tripPlaces));
 
   if (tripPlaces.length === 0) {
@@ -1698,300 +2269,90 @@ function displayTripPlan() {
   }
 
   tripList.innerHTML = "";
-
-  const days = [...new Set(tripPlaces.map((place) => place.day))].sort((a, b) => a - b);
-
+  const days = [...new Set(tripPlaces.map((p) => p.day))].sort((a, b) => a - b);
   days.forEach((day) => {
     const heading = document.createElement("h3");
     heading.textContent = "Day " + day;
     tripList.appendChild(heading);
 
     tripPlaces.forEach((place) => {
-      if (place.day === day) {
-        const card = document.createElement("div");
-        card.className = "destination-card";
-
-        const name = document.createElement("p");
-        name.textContent = place.name;
-
-        const editButton = document.createElement("button");
-        editButton.type = "button";
-        editButton.textContent = "Edit Day";
-        editButton.onclick = () => editTripDay(place.name);
-
-        const removeButton = document.createElement("button");
-        removeButton.type = "button";
-        removeButton.textContent = "Remove";
-        removeButton.onclick = () => removeTripDestination(place.name);
-
-        card.append(name, editButton, removeButton);
-        tripList.appendChild(card);
-      }
+      if (place.day !== day) return;
+      const card = document.createElement("div");
+      card.className = "destination-card";
+      const name = document.createElement("p");
+      name.textContent = place.name;
+      const row = document.createElement("div");
+      row.className = "card-btn-row";
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.textContent = "Edit Day";
+      editBtn.onclick = () => editTripDay(place.name);
+      const remBtn = document.createElement("button");
+      remBtn.type = "button";
+      remBtn.textContent = "Remove";
+      remBtn.onclick = () => removeTripDestination(place.name);
+      row.append(editBtn, remBtn);
+      card.append(name, row);
+      tripList.appendChild(card);
     });
   });
 }
 
 function removeTripDestination(placeName) {
-  let tripPlaces = JSON.parse(localStorage.getItem("travelMateTrip")) || [];
-  tripPlaces = tripPlaces.filter(
-    (place) => (typeof place === "string" ? place : place.name) !== placeName
+  const next = (JSON.parse(localStorage.getItem("travelMateTrip")) || []).filter(
+    (p) => (typeof p === "string" ? p : p.name) !== placeName
   );
-  localStorage.setItem("travelMateTrip", JSON.stringify(tripPlaces));
+  localStorage.setItem("travelMateTrip", JSON.stringify(next));
   displayTripPlan();
   updateBentoWidgets();
 }
 
 function editTripDay(placeName) {
   let tripPlaces = JSON.parse(localStorage.getItem("travelMateTrip")) || [];
-  const place = tripPlaces.find((item) =>
-    typeof item === "string" ? item === placeName : item.name === placeName
+  const found = tripPlaces.find((p) => (typeof p === "string" ? p : p.name) === placeName);
+  if (!found) return;
+  const val = prompt("Enter the new day number:", typeof found === "string" ? 1 : found.day);
+  if (val === null) return;
+  const day = Number(val);
+  if (!Number.isInteger(day) || day < 1) return window.showToast?.("Enter a valid day number!");
+  tripPlaces = tripPlaces.map((p) =>
+    (typeof p === "string" ? p : p.name) === placeName ? { name: placeName, day } : typeof p === "string" ? { name: p, day: 1 } : p
   );
-  if (!place) return;
-
-  const currentDay = typeof place === "string" ? 1 : place.day;
-  const newDay = prompt("Enter the new day number:", currentDay);
-  if (newDay === null) return;
-
-  const day = Number(newDay);
-  if (!Number.isInteger(day) || day < 1) {
-    window.alert("Please enter a valid day number!");
-    return;
-  }
-
-  tripPlaces = tripPlaces.map((item) => {
-    if ((typeof item === "string" ? item : item.name) === placeName) {
-      return { name: placeName, day };
-    }
-    return typeof item === "string" ? { name: item, day: 1 } : item;
-  });
-
   localStorage.setItem("travelMateTrip", JSON.stringify(tripPlaces));
   displayTripPlan();
   updateBentoWidgets();
-  window.alert("Trip day updated successfully!");
 }
 
 function calculateTripDuration() {
-  const startInput = document.getElementById("tripStartDate");
-  const endInput = document.getElementById("tripEndDate");
-  const durationDisplay = document.getElementById("tripDuration");
-
-  const startDateValue = startInput.value;
-  const endDateValue = endInput.value;
-
-  if (!startDateValue || !endDateValue) {
-    window.alert("Please select both start and end dates!");
-    return;
-  }
-
-  const startDate = new Date(startDateValue + "T00:00:00");
-  const endDate = new Date(endDateValue + "T00:00:00");
-
+  const s = document.getElementById("tripStartDate")?.value;
+  const e = document.getElementById("tripEndDate")?.value;
+  const out = document.getElementById("tripDuration");
+  if (!s || !e) return window.showToast?.("Please select both start and end dates!");
+  const startDate = new Date(s + "T00:00:00");
+  const endDate = new Date(e + "T00:00:00");
   if (endDate < startDate) {
-    window.alert("End date cannot be earlier than start date!");
-    durationDisplay.textContent = "Invalid trip dates.";
-    return;
+    if (out) out.textContent = "Invalid trip dates.";
+    return window.showToast?.("End date cannot be earlier than start date!");
   }
-
   const totalDays = Math.round((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
-  durationDisplay.textContent = "Your trip duration is " + totalDays + " days.";
-
-  localStorage.setItem(
-    "travelMateTripDates",
-    JSON.stringify({
-      startDate: startDateValue,
-      endDate: endDateValue,
-      totalDays
-    })
-  );
+  if (out) out.textContent = `Your trip duration is ${totalDays} days.`;
+  localStorage.setItem("travelMateTripDates", JSON.stringify({ startDate: s, endDate: e, totalDays }));
   updateBentoWidgets();
 }
 
 function loadTripDates() {
-  const savedDates = JSON.parse(localStorage.getItem("travelMateTripDates"));
-  if (!savedDates) return;
-
-  document.getElementById("tripStartDate").value = savedDates.startDate;
-  document.getElementById("tripEndDate").value = savedDates.endDate;
+  const saved = JSON.parse(localStorage.getItem("travelMateTripDates"));
+  if (!saved) return;
+  document.getElementById("tripStartDate").value = saved.startDate;
+  document.getElementById("tripEndDate").value = saved.endDate;
   calculateTripDuration();
 }
 
-// ------------------------------------------------------------
-// Trip Budget Calculator
-// ------------------------------------------------------------
-function calculateTripBudget() {
-  const hotelCost = Number(document.getElementById("hotelCost").value);
-  const hotelNights = Number(document.getElementById("hotelNights").value);
-  const foodCost = Number(document.getElementById("foodCost").value);
-  const transportCost = Number(document.getElementById("transportCost").value);
-  const otherCost = Number(document.getElementById("otherCost").value);
-
-  const inputs = [hotelCost, hotelNights, foodCost, transportCost, otherCost];
-  if (inputs.some((value) => !Number.isFinite(value) || value < 0)) {
-    window.alert("Please enter valid non-negative values!");
-    return;
-  }
-
-  const savedDates = JSON.parse(localStorage.getItem("travelMateTripDates"));
-  const tripDays = savedDates ? savedDates.totalDays : 1;
-
-  const accommodationTotal = hotelCost * hotelNights;
-  const foodTotal = foodCost * tripDays;
-  const totalBudget = accommodationTotal + foodTotal + transportCost + otherCost;
-
-  const budget = {
-    accommodation: accommodationTotal,
-    food: foodTotal,
-    transportation: transportCost,
-    other: otherCost,
-    total: totalBudget
-  };
-
-  localStorage.setItem("travelMateBudget", JSON.stringify(budget));
-
-  document.getElementById("budgetResult").innerHTML = `
-    <h3>Your Estimated Trip Budget</h3>
-    <p>Accommodation: ₹${accommodationTotal.toFixed(2)}</p>
-    <p>Food: ₹${foodTotal.toFixed(2)}</p>
-    <p>Transportation: ₹${transportCost.toFixed(2)}</p>
-    <p>Other Expenses: ₹${otherCost.toFixed(2)}</p>
-    <hr class="divider">
-    <h2>Total Budget: ₹${totalBudget.toFixed(2)}</h2>
-  `;
-  updateBentoWidgets();
-}
-
-function loadTripBudget() {
-  const savedBudget = JSON.parse(localStorage.getItem("travelMateBudget"));
-  if (!savedBudget) return;
-
-  const acc = Number(savedBudget.accommodation || 0);
-  const food = Number(savedBudget.food || 0);
-  const trans = Number(savedBudget.transportation || 0);
-  const other = Number(savedBudget.other || 0);
-  const total = Number(savedBudget.total || 0);
-
-  document.getElementById("budgetResult").innerHTML = `
-    <h3>Your Estimated Trip Budget</h3>
-    <p>Accommodation: ₹${acc.toFixed(2)}</p>
-    <p>Food: ₹${food.toFixed(2)}</p>
-    <p>Transportation: ₹${trans.toFixed(2)}</p>
-    <p>Other Expenses: ₹${other.toFixed(2)}</p>
-    <hr class="divider">
-    <h2>Total Budget: ₹${total.toFixed(2)}</h2>
-  `;
-}
-
-// ------------------------------------------------------------
-// Packing Checklist
-// ------------------------------------------------------------
-function addPackingItem() {
-  const input = document.getElementById("packingItem");
-  const itemName = input.value.trim();
-
-  if (itemName === "") {
-    window.alert("Please enter a packing item!");
-    return;
-  }
-
-  let items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
-  if (items.some((item) => item.name.toLowerCase() === itemName.toLowerCase())) {
-    window.alert("This item is already in your checklist!");
-    return;
-  }
-
-  items.push({ name: itemName, packed: false });
-  localStorage.setItem("travelMatePacking", JSON.stringify(items));
-
-  input.value = "";
-  displayPackingList();
-  updateBentoWidgets();
-}
-
-function displayPackingList() {
-  const packingList = document.getElementById("packingList");
-  if (!packingList) return;
-
-  const items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
-  packingList.innerHTML = "";
-
-  if (items.length === 0) {
-    packingList.innerHTML = '<p class="muted-copy">Your packing checklist is empty.</p>';
-  }
-
-  items.forEach((item, index) => {
-    const card = document.createElement("div");
-    card.className = "packing-item";
-
-    const label = document.createElement("label");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = Boolean(item.packed);
-    checkbox.addEventListener("change", () => togglePackingItem(index));
-
-    const name = document.createElement("span");
-    name.textContent = item.name;
-    if (item.packed) name.style.textDecoration = "line-through";
-
-    label.append(checkbox, name);
-
-    const removeButton = document.createElement("button");
-    removeButton.type = "button";
-    removeButton.textContent = "Remove";
-    removeButton.addEventListener("click", () => removePackingItem(index));
-
-    card.append(label, removeButton);
-    packingList.appendChild(card);
-  });
-
-  updatePackingProgress(items);
-}
-
-function togglePackingItem(index) {
-  let items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
-  if (!items[index]) return;
-  items[index].packed = !items[index].packed;
-  localStorage.setItem("travelMatePacking", JSON.stringify(items));
-  displayPackingList();
-  updateBentoWidgets();
-}
-
-function removePackingItem(index) {
-  let items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
-  items.splice(index, 1);
-  localStorage.setItem("travelMatePacking", JSON.stringify(items));
-  displayPackingList();
-  updateBentoWidgets();
-}
-
-function updatePackingProgress(items) {
-  const total = items.length;
-  const packed = items.filter((item) => item.packed).length;
-  const percentage = total === 0 ? 0 : Math.round((packed / total) * 100);
-  const el = document.getElementById("packingProgress");
-  if (el) el.textContent = `${packed}/${total} items packed (${percentage}%)`;
-}
-
-// ------------------------------------------------------------
-// Travel History
-// ------------------------------------------------------------
 function completeCurrentTrip() {
-  let tripPlaces = JSON.parse(localStorage.getItem("travelMateTrip")) || [];
-  tripPlaces = tripPlaces.map((place) =>
-    typeof place === "string" ? { name: place, day: 1 } : place
-  );
-
+  let tripPlaces = (JSON.parse(localStorage.getItem("travelMateTrip")) || []).map((p) => (typeof p === "string" ? { name: p, day: 1 } : p));
   const savedDates = JSON.parse(localStorage.getItem("travelMateTripDates"));
-
-  if (tripPlaces.length === 0) {
-    window.alert("Please add destinations before completing your trip!");
-    return;
-  }
-
-  if (!savedDates) {
-    window.alert("Please select your trip dates first!");
-    return;
-  }
+  if (!tripPlaces.length) return window.showToast?.("Add stops before completing your trip!");
+  if (!savedDates) return window.showToast?.("Select trip dates first!");
 
   const history = JSON.parse(localStorage.getItem("travelMateHistory")) || [];
   history.push({
@@ -2002,447 +2363,234 @@ function completeCurrentTrip() {
     destinations: tripPlaces,
     completedOn: new Date().toLocaleDateString()
   });
-
   localStorage.setItem("travelMateHistory", JSON.stringify(history));
   localStorage.removeItem("travelMateTrip");
-
   displayTripPlan();
   displayTravelHistory();
   updateBentoWidgets();
-  window.alert("Your trip has been saved to Travel History!");
+  window.showToast?.("Trip saved to Expenses → Travel History!");
 }
 
 function displayTravelHistory() {
-  const historyList = document.getElementById("travelHistoryList");
-  if (!historyList) return;
-
+  const list = document.getElementById("travelHistoryList");
+  if (!list) return;
   const history = JSON.parse(localStorage.getItem("travelMateHistory")) || [];
-  historyList.innerHTML = "";
-
-  if (history.length === 0) {
-    historyList.innerHTML = '<p class="muted-copy">No completed trips yet.</p>';
+  if (!history.length) {
+    list.innerHTML = '<p class="muted-copy">No completed trips yet.</p>';
     return;
   }
-
+  list.innerHTML = "";
   history.forEach((trip) => {
     const card = document.createElement("div");
     card.className = "history-card";
-
-    const heading = document.createElement("h3");
-    heading.textContent = "Completed Trip";
-
-    const dates = document.createElement("p");
-    dates.textContent = "Travel Dates: " + trip.startDate + " to " + trip.endDate;
-
-    const duration = document.createElement("p");
-    duration.textContent = "Duration: " + trip.totalDays + " days";
-
-    const destinationHeading = document.createElement("p");
-    destinationHeading.textContent = "Destinations:";
-
-    const ul = document.createElement("ul");
-    (trip.destinations || []).forEach((place) => {
-      const item = document.createElement("li");
-      item.textContent = place.name + " - Day " + place.day;
-      ul.appendChild(item);
-    });
-
-    const completedDate = document.createElement("p");
-    completedDate.textContent = "Saved on: " + trip.completedOn;
-
-    const removeButton = document.createElement("button");
-    removeButton.type = "button";
-    removeButton.textContent = "Remove History";
-    removeButton.onclick = () => removeTravelHistory(trip.id);
-
-    card.append(heading, dates, duration, destinationHeading, ul, completedDate, removeButton);
-    historyList.appendChild(card);
+    card.innerHTML = `
+      <h3>Completed Trip</h3>
+      <p>${escapeHtml(trip.startDate)} → ${escapeHtml(trip.endDate)} (${trip.totalDays} days)</p>
+      <ul>${(trip.destinations || []).map((p) => `<li>${escapeHtml(p.name)} — Day ${p.day}</li>`).join("")}</ul>
+      <p>Saved on: ${escapeHtml(trip.completedOn)}</p>
+    `;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Remove History";
+    btn.onclick = () => removeTravelHistory(trip.id);
+    card.appendChild(btn);
+    list.appendChild(card);
   });
 }
 
 function removeTravelHistory(tripId) {
-  let history = JSON.parse(localStorage.getItem("travelMateHistory")) || [];
-  history = history.filter((trip) => trip.id !== tripId);
-  localStorage.setItem("travelMateHistory", JSON.stringify(history));
+  const next = (JSON.parse(localStorage.getItem("travelMateHistory")) || []).filter((t) => t.id !== tripId);
+  localStorage.setItem("travelMateHistory", JSON.stringify(next));
   displayTravelHistory();
 }
 
 // ------------------------------------------------------------
-// Live GPS Tracking & Navigation
+// Trip Budget Calculator (Tab 6)
 // ------------------------------------------------------------
-let gpsWatchId = null;
-let currentLocationMarker = null;
-let gpsRouteLine = null;
-let navigationDestination = null;
-let navigationLastPosition = null;
-let navigationTravelledMeters = 0;
-let navigationArrived = false;
-
-function getCurrentLocation() {
-  const status = document.getElementById("gpsStatus");
-
-  if (!navigator.geolocation) {
-    status.textContent = "GPS is not supported by this browser.";
-    return;
+function calculateTripBudget() {
+  const hotelCost = Number(document.getElementById("hotelCost").value);
+  const hotelNights = Number(document.getElementById("hotelNights").value);
+  const foodCost = Number(document.getElementById("foodCost").value);
+  const transportCost = Number(document.getElementById("transportCost").value);
+  const otherCost = Number(document.getElementById("otherCost").value);
+  if ([hotelCost, hotelNights, foodCost, transportCost, otherCost].some((v) => !Number.isFinite(v) || v < 0)) {
+    return window.showToast?.("Enter valid non-negative numbers!");
   }
 
-  status.textContent = "Detecting your current location...";
+  const savedDates = JSON.parse(localStorage.getItem("travelMateTripDates"));
+  const tripDays = savedDates ? savedDates.totalDays : 1;
+  const accommodation = hotelCost * hotelNights;
+  const food = foodCost * tripDays;
+  const total = accommodation + food + transportCost + otherCost;
 
-  if (gpsWatchId !== null) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-  }
-
-  gpsWatchId = navigator.geolocation.watchPosition(
-    function (position) {
-      const latitude = position.coords.latitude;
-      const longitude = position.coords.longitude;
-
-      window.currentLatitude = latitude;
-      window.currentLongitude = longitude;
-
-      if (map) {
-        if (currentLocationMarker) {
-          currentLocationMarker.setLatLng([latitude, longitude]);
-        } else {
-          currentLocationMarker = L.marker([latitude, longitude])
-            .addTo(map)
-            .bindPopup("Your Current Location");
-        }
-        map.invalidateSize();
-        map.setView([latitude, longitude], 15);
-        updateMapCoverageBanner();
-      }
-
-      const accuracy = position.coords.accuracy;
-      const speed = position.coords.speed;
-
-      status.innerHTML =
-        "GPS Active<br>" +
-        "Latitude: " + latitude.toFixed(5) + "<br>" +
-        "Longitude: " + longitude.toFixed(5) + "<br>" +
-        "Accuracy: " + Math.round(accuracy) + " metres<br>" +
-        "Speed: " + (speed !== null ? (speed * 3.6).toFixed(1) + " km/h" : "Not available");
-
-      updateNavigationProgress(latitude, longitude);
-    },
-    function (error) {
-      status.textContent = "Location issue: " + error.message;
-    },
-    {
-      enableHighAccuracy: true,
-      maximumAge: 5000,
-      timeout: 15000
-    }
-  );
+  localStorage.setItem("travelMateBudget", JSON.stringify({ accommodation, food, transportation: transportCost, other: otherCost, total }));
+  document.getElementById("budgetResult").innerHTML = `
+    <h3>Estimated Trip Budget</h3>
+    <p>Accommodation: ₹${accommodation.toFixed(2)} · Food: ₹${food.toFixed(2)}</p>
+    <p>Transport: ₹${transportCost.toFixed(2)} · Other: ₹${otherCost.toFixed(2)}</p>
+    <hr class="divider" />
+    <h2>Total: ₹${total.toFixed(2)}</h2>
+  `;
+  updateBentoWidgets();
 }
 
-function stopGPSTracking() {
-  if (gpsWatchId !== null) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = null;
-  }
-  document.getElementById("gpsStatus").textContent = "GPS tracking stopped.";
+function loadTripBudget() {
+  const b = JSON.parse(localStorage.getItem("travelMateBudget"));
+  if (!b) return;
+  document.getElementById("budgetResult").innerHTML = `
+    <h3>Estimated Trip Budget</h3>
+    <p>Accommodation: ₹${Number(b.accommodation || 0).toFixed(2)} · Food: ₹${Number(b.food || 0).toFixed(2)}</p>
+    <p>Transport: ₹${Number(b.transportation || 0).toFixed(2)} · Other: ₹${Number(b.other || 0).toFixed(2)}</p>
+    <hr class="divider" />
+    <h2>Total: ₹${Number(b.total || 0).toFixed(2)}</h2>
+  `;
 }
 
-async function getDirectionsFromGPS() {
-  const result = document.getElementById("distanceResult");
-  const destinationName = document.getElementById("endLocation").value.trim();
+// ------------------------------------------------------------
+// Horizontal Packing Checklist Lanes (zero schema break!)
+// ------------------------------------------------------------
+function classifyPackingLane(itemName) {
+  const t = String(itemName || "").toLowerCase();
+  if (/id|passport|ticket|visa|card|cash|insurance|booking|document|confirm/.test(t)) return "Documents & Money";
+  if (/cloth|shirt|pant|jacket|sweater|shoe|sandal|flip|sock|hat|sunglass|towel|raincoat|wear|dress|pair/.test(t)) return "Clothing & Wear";
+  if (/charger|power bank|phone|cable|adapter|camera|earphone|headphone|laptop|battery/.test(t)) return "Tech & Chargers";
+  if (/med|first-aid|sunscreen|lip balm|toiletries|brush|paste|soap|sanitizer|lotion|moisturizer/.test(t)) return "Health & Care";
+  return "Essentials & Gear";
+}
 
-  if (!destinationName) {
-    result.innerHTML = "<p>Please enter your destination!</p>";
+function addPackingItem() {
+  const input = document.getElementById("packingItem");
+  const itemName = input.value.trim();
+  if (!itemName) return window.showToast?.("Enter a packing item!");
+
+  const items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
+  if (items.some((i) => i.name.toLowerCase() === itemName.toLowerCase())) {
+    return window.showToast?.("This item is already in your checklist!");
+  }
+  items.push({ name: itemName, packed: false });
+  localStorage.setItem("travelMatePacking", JSON.stringify(items));
+  input.value = "";
+  displayPackingList();
+  updateBentoWidgets();
+}
+
+function displayPackingList() {
+  const container = document.getElementById("packingList");
+  if (!container) return;
+
+  const items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
+  container.innerHTML = "";
+
+  if (items.length === 0) {
+    container.innerHTML = '<div class="empty-shelf-card"><p class="muted-copy">Your packing checklist is empty. Try <strong>Smart Suggest</strong> or add an item above!</p></div>';
+    updatePackingProgress(items);
     return;
   }
 
-  if (
-    window.currentLatitude === undefined ||
-    window.currentLongitude === undefined
-  ) {
-    result.innerHTML = "<p>Please activate GPS tracking first!</p>";
-    return;
-  }
+  const laneOrder = ["Documents & Money", "Clothing & Wear", "Tech & Chargers", "Health & Care", "Essentials & Gear"];
+  const grouped = {};
+  laneOrder.forEach((l) => (grouped[l] = []));
+  items.forEach((item, index) => {
+    const lane = classifyPackingLane(item.name);
+    grouped[lane].push({ item, index });
+  });
 
-  result.innerHTML = "<p>Finding your route...</p>";
+  laneOrder.forEach((laneName) => {
+    const laneItems = grouped[laneName];
+    if (laneItems.length === 0) return;
 
-  try {
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(destinationName)}`
-    );
-    if (!response.ok) throw new Error("Unable to look up destination right now.");
+    const doneCount = laneItems.filter((x) => x.item.packed).length;
+    const lane = document.createElement("div");
+    lane.className = "packing-lane";
 
-    const data = await response.json();
-    if (!Array.isArray(data) || !data.length) {
-      throw new Error("We couldn't find that place.");
-    }
+    const head = document.createElement("div");
+    head.className = "packing-lane-head";
+    head.innerHTML = `<strong>${escapeHtml(laneName)}</strong><span>${doneCount}/${laneItems.length}</span>`;
+    lane.appendChild(head);
 
-    const destinationLat = Number(data[0].lat);
-    const destinationLon = Number(data[0].lon);
-    if (!Number.isFinite(destinationLat) || !Number.isFinite(destinationLon)) {
-      throw new Error("Location coordinates weren't found.");
-    }
+    laneItems.forEach(({ item, index }) => {
+      const row = document.createElement("div");
+      row.className = "packing-lane-item" + (item.packed ? " is-done" : "");
 
-    const startLat = window.currentLatitude;
-    const startLon = window.currentLongitude;
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(item.packed);
+      cb.addEventListener("change", () => togglePackingItem(index));
 
-    const routeResponse = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${startLon},${startLat};${destinationLon},${destinationLat}?overview=full&geometries=geojson&steps=true`
-    );
-    if (!routeResponse.ok) throw new Error("No route found between those stops.");
+      const span = document.createElement("span");
+      span.textContent = item.name;
+      label.append(cb, span);
 
-    const routeData = await routeResponse.json();
-    if (!routeData.routes || !routeData.routes.length) {
-      throw new Error("No route found between those stops.");
-    }
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "lane-del-btn";
+      del.setAttribute("aria-label", `Remove ${item.name}`);
+      del.textContent = "×";
+      del.addEventListener("click", () => removePackingItem(index));
 
-    const route = routeData.routes[0];
-    navigationDestination = { lat: destinationLat, lon: destinationLon };
-    navigationLastPosition = { lat: startLat, lon: startLon };
-    navigationTravelledMeters = 0;
-    navigationArrived = false;
-
-    const coordinates = route.geometry.coordinates.map((point) => [point[1], point[0]]);
-
-    if (map) {
-      if (gpsRouteLine) map.removeLayer(gpsRouteLine);
-      gpsRouteLine = L.polyline(coordinates, { color: "#257BD1", weight: 6 }).addTo(map);
-      switchTravelMatePage("map", { skipScroll: true });
-      setTimeout(() => {
-        map.invalidateSize();
-        updateMapCoverageBanner();
-        map.fitBounds(gpsRouteLine.getBounds(), { padding: [36, 36] });
-      }, 90);
-    }
-
-    const distance = (route.distance / 1000).toFixed(2);
-    const minutes = Math.round(route.duration / 60);
-
-    const instructions = [];
-    route.legs.forEach((leg) => {
-      leg.steps.forEach((step) => {
-        const maneuver = step.maneuver;
-        const type = maneuver.type;
-        const modifier = maneuver.modifier || "";
-
-        let instruction = "Continue";
-        if (type === "depart") instruction = "Start your journey";
-        else if (type === "arrive") instruction = "You have arrived at your destination";
-        else if (type === "turn") instruction = "Turn " + modifier;
-        else if (type === "new name") instruction = "Continue onto " + (step.name || "");
-        else if (type === "roundabout" || type === "rotary") instruction = "Enter the roundabout";
-        else if (type === "merge") instruction = "Merge " + modifier;
-        else if (type === "fork") instruction = "Keep " + modifier;
-        else if (type === "end of road") instruction = "At the end of the road, turn " + modifier;
-        else if (type === "continue") instruction = "Continue " + modifier;
-        else if (type === "uturn") instruction = "Make a U-turn";
-
-        const roadName = step.name && type !== "new name" ? " onto " + step.name : "";
-        instructions.push({
-          text: (instruction + roadName).trim(),
-          distance: (step.distance / 1000).toFixed(2)
-        });
-      });
+      row.append(label, del);
+      lane.appendChild(row);
     });
 
-    const instructionHTML = instructions
-      .map(
-        (item, index) => `
-          <li>
-            <strong>Step ${index + 1}:</strong>
-            ${escapeHtml(item.text)}
-            <br>
-            <small>${item.distance} km</small>
-          </li>
-        `
-      )
-      .join("");
+    container.appendChild(lane);
+  });
 
-    result.innerHTML = `
-      <h3>GPS Route Details</h3>
-      <div id="navigationProgress">
-        <p>Waiting for live GPS updates...</p>
-      </div>
-      <p>From: Your Current Location</p>
-      <p>To: ${escapeHtml(destinationName)}</p>
-      <h2>${distance} km</h2>
-      <p>Estimated time: ${minutes} minutes</p>
-      <p>Travel mode: Driving</p>
-      <h3>Turn-by-Turn Instructions</h3>
-      <ol class="gps-instructions">${instructionHTML}</ol>
-      <p>Route displayed on map.</p>
-    `;
-  } catch (error) {
-    result.innerHTML = `<p>${escapeHtml(error.message || "Unable to fetch directions.")}</p>`;
-    console.error("GPS Directions Error:", error);
-  }
+  updatePackingProgress(items);
 }
 
-function calculateGPSDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (value) => (value * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+function togglePackingItem(index) {
+  const items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
+  if (!items[index]) return;
+  items[index].packed = !items[index].packed;
+  localStorage.setItem("travelMatePacking", JSON.stringify(items));
+  displayPackingList();
+  updateBentoWidgets();
 }
 
-function updateNavigationProgress(latitude, longitude) {
-  if (!navigationDestination || navigationArrived) return;
+function removePackingItem(index) {
+  const items = JSON.parse(localStorage.getItem("travelMatePacking")) || [];
+  items.splice(index, 1);
+  localStorage.setItem("travelMatePacking", JSON.stringify(items));
+  displayPackingList();
+  updateBentoWidgets();
+}
 
-  if (navigationLastPosition) {
-    navigationTravelledMeters += calculateGPSDistance(
-      navigationLastPosition.lat,
-      navigationLastPosition.lon,
-      latitude,
-      longitude
-    );
-  }
-
-  navigationLastPosition = { lat: latitude, lon: longitude };
-
-  const remainingMeters = calculateGPSDistance(
-    latitude,
-    longitude,
-    navigationDestination.lat,
-    navigationDestination.lon
-  );
-
-  const progressBox = document.getElementById("navigationProgress");
-  if (progressBox) {
-    progressBox.innerHTML = `
-      <h3>Live Navigation Progress</h3>
-      <p>Distance travelled: ${(navigationTravelledMeters / 1000).toFixed(2)} km</p>
-      <p>Remaining straight-line distance: ${(remainingMeters / 1000).toFixed(2)} km</p>
-      <p>GPS tracking: Active</p>
-    `;
-  }
-
-  if (remainingMeters <= 50 && !navigationArrived) {
-    navigationArrived = true;
-    if (progressBox) {
-      progressBox.innerHTML += "<h3>You have reached your destination!</h3>";
-    }
-    window.alert("You have reached your destination!");
-  }
+function updatePackingProgress(items) {
+  const total = items.length;
+  const packed = items.filter((i) => i.packed).length;
+  const pct = total === 0 ? 0 : Math.round((packed / total) * 100);
+  const el = document.getElementById("packingProgress");
+  if (el) el.textContent = `${packed}/${total} items packed (${pct}%)`;
 }
 
 // ------------------------------------------------------------
-// Initial Renders & Page Boot
+// Initial Boot
 // ------------------------------------------------------------
+try {
+  const lastW = JSON.parse(localStorage.getItem("travelMateLastWeather"));
+  if (lastW) window.__tmLastWeather = lastW;
+} catch (_) {}
+
 displayTravelPhrases();
 loadTripDates();
 loadTripBudget();
 displayPackingList();
 displayTravelHistory();
-displayFavourites();
 displayTripPlan();
+syncFavCounters();
 updateBentoWidgets();
-switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
-  skipScroll: true,
-  updateHash: false
-});
+switchTravelMatePage(resolveTravelMatePage(window.location.hash), { skipScroll: true, updateHash: false });
 
 // ------------------------------------------------------------
-// Offline Card Photos (matches images/ & sw.js)
-// ------------------------------------------------------------
-(function wireTravelMateCardPhotos() {
-  const PHOTO_MAP = {
-    "burj khalifa": "./images/burj-khalifa.jpg",
-    colosseum: "./images/colosseum.jpg",
-    "eiffel tower": "./images/eiffel.jpg",
-    eiffel: "./images/eiffel.jpg",
-    kodaikanal: "./images/kodaikanal.jpg",
-    "mysore palace": "./images/mysore-palace.jpg",
-    ooty: "./images/ooty.jpg",
-    "taj mahal": "./images/taj-mahal.jpg"
-  };
-
-  function resolvePhotoSrc(title) {
-    const key = String(title || "").trim().toLowerCase();
-    if (PHOTO_MAP[key]) return encodeURI(PHOTO_MAP[key]);
-
-    for (const [name, path] of Object.entries(PHOTO_MAP)) {
-      if (key.includes(name)) return encodeURI(path);
-    }
-
-    return "";
-  }
-
-  function applyPhotosToContainer(containerId) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    const cards = container.querySelectorAll(":scope > div, :scope > article");
-    cards.forEach((card) => {
-      const heading = card.querySelector("h3, h4, strong, .card-title");
-      const title = (heading?.textContent || card.dataset.name || "Destination").trim();
-      const fallback = makeOfflineArtwork(title);
-      const targetSrc = resolvePhotoSrc(title) || fallback;
-
-      let img = card.querySelector("img.tm-card-photo");
-      if (!img) {
-        img = document.createElement("img");
-        img.className = "tm-card-photo";
-        img.loading = "lazy";
-        img.decoding = "async";
-        card.prepend(img);
-      }
-
-      img.alt = title;
-      if (img.dataset.tmSrc !== targetSrc) {
-        img.dataset.tmSrc = targetSrc;
-        img.onerror = () => {
-          img.onerror = null;
-          img.src = fallback;
-        };
-        img.src = targetSrc;
-      }
-    });
-  }
-
-  function syncAllCardPhotos() {
-    applyPhotosToContainer("destinationList");
-    applyPhotosToContainer("favouritesList");
-  }
-
-  function observeContainers() {
-    syncAllCardPhotos();
-    ["destinationList", "favouritesList"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (!el || el.dataset.tmPhotoObserved) return;
-      el.dataset.tmPhotoObserved = "1";
-      new MutationObserver(syncAllCardPhotos).observe(el, {
-        childList: true,
-        subtree: true
-      });
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", observeContainers);
-  } else {
-    observeContainers();
-  }
-  window.addEventListener("load", () => setTimeout(observeContainers, 250));
-})();
-
-// ------------------------------------------------------------
-// Guard Leaflet Against NaN Coordinates
+// Guards: NaN Coordinates, Currency Check, Toast & Clean Copy
 // ------------------------------------------------------------
 (function guardLeafletLatLng() {
   if (!window.L || !L.latLng || L.latLng.__tmGuarded) return;
-  const origLatLng = L.latLng.bind(L);
-
+  const orig = L.latLng.bind(L);
   L.latLng = function (a, b, c) {
-    const res = origLatLng(a, b, c);
+    const res = orig(a, b, c);
     if (res && (Number.isNaN(res.lat) || Number.isNaN(res.lng))) {
-      const box = document.getElementById("distanceResult");
-      if (box) {
-        box.innerHTML =
-          '<p class="muted-copy">Could not find valid coordinates for that route. Check both locations and try again.</p>';
-      }
       throw new Error("TravelMate: skipped invalid NaN coordinates");
     }
     return res;
@@ -2450,102 +2598,52 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
   L.latLng.__tmGuarded = true;
 })();
 
-// ------------------------------------------------------------
-// Currency Rate Sanity Check (no fetch monkey-patch)
-// ------------------------------------------------------------
 (function hardenCurrencyDisplay() {
-  function checkCurrencyDisplay() {
+  function check() {
     const resultEl = document.getElementById("conversionResult");
     const rateStatusEl = document.getElementById("rateStatus");
     const amount = Number(document.getElementById("amount")?.value || 0);
     const fromCurr = document.getElementById("fromCurrency")?.value;
     const toCurr = document.getElementById("toCurrency")?.value;
-
     if (!resultEl || !Number.isFinite(amount) || amount <= 0) return;
     if (fromCurr !== "EUR" || toCurr !== "INR") return;
-
-    const rawText = resultEl.textContent || "";
-    const parts = rawText.replace(/,/g, "").split("=");
+    const parts = (resultEl.textContent || "").replace(/,/g, "").split("=");
     if (parts.length < 2) return;
-
-    const numericMatch = parts[1].match(/(\d+(?:\.\d+)?)/);
-    if (!numericMatch) return;
-
-    const shownInr = Number(numericMatch[1]);
-    const impliedRate = shownInr / amount;
-
-    if (impliedRate > 500 || impliedRate < 20) {
-      const formattedApprox = new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        maximumFractionDigits: 2
-      }).format(shownInr);
-
-      if (rateStatusEl && !rateStatusEl.dataset.tmRateWarned) {
-        rateStatusEl.dataset.tmRateWarned = "1";
-        rateStatusEl.textContent = `${rateStatusEl.textContent} · Check cached EUR→INR rate (displayed: ${formattedApprox}, implied ${impliedRate.toFixed(1)}/EUR).`;
-      }
+    const match = parts[1].match(/(\d+(?:\.\d+)?)/);
+    if (!match) return;
+    const implied = Number(match[1]) / amount;
+    if ((implied > 500 || implied < 20) && rateStatusEl && !rateStatusEl.dataset.tmRateWarned) {
+      rateStatusEl.dataset.tmRateWarned = "1";
+      rateStatusEl.textContent += ` · Check cached EUR→INR rate (implied ${implied.toFixed(1)}/EUR).`;
     }
   }
-
-  function observeCurrency() {
+  document.addEventListener("DOMContentLoaded", () => {
     const el = document.getElementById("conversionResult");
-    if (!el || el.dataset.tmCurrObserved) return;
-    el.dataset.tmCurrObserved = "1";
-    new MutationObserver(checkCurrencyDisplay).observe(el, {
-      childList: true,
-      characterData: true,
-      subtree: true
-    });
-    checkCurrencyDisplay();
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", observeCurrency);
-  } else {
-    observeCurrency();
-  }
+    if (el) new MutationObserver(check).observe(el, { childList: true, characterData: true, subtree: true });
+  });
 })();
 
-// ------------------------------------------------------------
-// Non-blocking Floating Glass Toast
-// ------------------------------------------------------------
 (function enableTravelMateToast() {
   if (window.showToast) return;
-
-  function ensureToastContainer() {
-    let el = document.getElementById("tmToast");
-    if (el) return el;
-    el = document.createElement("div");
-    el.id = "tmToast";
-    el.setAttribute("role", "status");
-    el.setAttribute("aria-live", "polite");
-    document.body.appendChild(el);
-    return el;
-  }
-
   let hideTimer = null;
   window.showToast = function showToast(message) {
-    const el = ensureToastContainer();
+    let el = document.getElementById("tmToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "tmToast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+    }
     el.textContent = String(message || "");
     el.classList.add("is-visible");
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      el.classList.remove("is-visible");
-    }, 2600);
+    hideTimer = setTimeout(() => el.classList.remove("is-visible"), 2600);
   };
-
   const origAlert = window.alert ? window.alert.bind(window) : null;
-  window.alert = function (msg) {
-    const text = String(msg || "");
-    if (!document.body && origAlert) return origAlert(text);
-    window.showToast(text);
-  };
+  window.alert = (msg) => (document.body ? window.showToast(msg) : origAlert?.(msg));
 })();
 
-// ------------------------------------------------------------
-// Keep Visible UI Copy Traveler-Friendly (with deduplication)
-// ------------------------------------------------------------
 (function cleanDeveloperCopy() {
   const REPLACEMENTS = [
     [/\bIndexedDB\b/gi, "offline storage"],
@@ -2558,54 +2656,31 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
     [/\bMyMemory\b/gi, "phrase translator"],
     [/\bLatLng\b/gi, "coordinates"],
     [/\bJSON\b/gi, "data"],
-    [/\bMissing coordinates\b/gi, "Location coordinates weren't found"],
-    [/\bCurrency conversion error;?\b/gi, "Couldn't convert currency right now."],
-    [/\bGPS Error:\s*/gi, "Location issue: "],
-    [/\bDestination not found\b/gi, "We couldn't find that place"],
-    [/\bRoute not available\b/gi, "No route found between those stops"],
+    [/\bunlisted\b/gi, ""],
     [/\boffline map\s+offline map\b/gi, "offline map"],
     [/\bSaved Places\s+Saved Places\b/gi, "Saved Places"]
   ];
 
   function scrubString(text) {
     let out = text;
-    for (const [pattern, replacement] of REPLACEMENTS) {
-      out = out.replace(pattern, replacement);
-    }
+    for (const [pattern, replacement] of REPLACEMENTS) out = out.replace(pattern, replacement);
     return out;
   }
 
   function scrubRoot(root = document.body) {
     if (!root) return;
-
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const tag = node.parentElement?.tagName;
-        if (!tag || ["SCRIPT", "STYLE", "CODE", "PRE", "TEXTAREA"].includes(tag)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return node.nodeValue && node.nodeValue.trim()
-          ? NodeFilter.FILTER_ACCEPT
-          : NodeFilter.FILTER_REJECT;
+        if (!tag || ["SCRIPT", "STYLE", "CODE", "PRE", "TEXTAREA"].includes(tag)) return NodeFilter.FILTER_REJECT;
+        return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       }
     });
-
     let current;
     while ((current = walker.nextNode())) {
       const updated = scrubString(current.nodeValue);
-      if (updated !== current.nodeValue) {
-        current.nodeValue = updated;
-      }
+      if (updated !== current.nodeValue) current.nodeValue = updated;
     }
-
-    root.querySelectorAll("[placeholder], [title], [aria-label]").forEach((el) => {
-      for (const attr of ["placeholder", "title", "aria-label"]) {
-        const val = el.getAttribute(attr);
-        if (!val) continue;
-        const next = scrubString(val);
-        if (next !== val) el.setAttribute(attr, next);
-      }
-    });
   }
 
   function init() {
@@ -2614,18 +2689,11 @@ switchTravelMatePage(resolveTravelMatePage(window.location.hash), {
       let timer = null;
       new MutationObserver(() => {
         clearTimeout(timer);
-        timer = setTimeout(() => scrubRoot(document.body), 80);
-      }).observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true
-      });
+        timer = setTimeout(() => scrubRoot(document.body), 120);
+      }).observe(document.body, { childList: true, subtree: true });
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();

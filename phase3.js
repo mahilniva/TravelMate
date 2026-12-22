@@ -879,10 +879,13 @@
 
     loadAllPhase3Data();
 
-    // Refresh trip dropdowns whenever user opens Plan Trip tab
+   // Refresh data & visited map whenever user opens Memories tab
     document.addEventListener("click", (e) => {
-      if (e.target.closest('[data-tm-tab="plan"]')) {
-        setTimeout(loadAllPhase3Data, 120);
+      if (e.target.closest('[data-tm-tab="memories"]')) {
+        setTimeout(() => {
+          loadAllPhase3Data();
+          if (activeSubTab === "map") ensureAndRenderVisitedMap();
+        }, 120);
       }
     });
   }

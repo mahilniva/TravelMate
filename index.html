@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>TravelMate – Offline Tourist Guide</title>
-  <meta name="description" content="Your travel companion, even offline. Floating travel discovery, Ooty offline map, trip planning, budgets, packing, and essentials." />
+  <meta name="description" content="Your travel companion, even offline. Worldwide discovery, cached photos, interactive maps, GPS, trip planning, expenses, memories, and utilities." />
   <meta name="theme-color" id="tmThemeColor" content="#ECE9E0" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231B4D38'/%3E%3Ctext x='32' y='41' text-anchor='middle' fill='%23F5F1E8' font-family='Georgia,serif' font-size='26' font-weight='700'%3ETM%3C/text%3E%3C/svg%3E" />
@@ -44,14 +44,32 @@
 
         <ul class="nav-links" id="navLinks" role="tablist">
           <li><a class="is-active" href="#explore" data-tm-tab="explore" aria-current="page">Explore</a></li>
-          <li><a href="#map" data-tm-tab="map">Map &amp; GPS</a></li>
+          <li><a href="#map" data-tm-tab="map">Map</a></li>
           <li><a href="#plan" data-tm-tab="plan">Plan Trip</a></li>
-          <li><a href="#budget" data-tm-tab="budget">Budget &amp; Pack</a></li>
-          <li><a href="#favourites" data-tm-tab="favourites">Favourites</a></li>
+          <li><a href="#expenses" data-tm-tab="expenses">Expenses</a></li>
+          <li><a href="#memories" data-tm-tab="memories">Memories</a></li>
+          <li><a href="#budget" data-tm-tab="budget">Budget</a></li>
+          <li><a href="#assistant" data-tm-tab="assistant">Planner</a></li>
+          <li><a href="#translator" data-tm-tab="translator">Translator</a></li>
           <li><a href="#tools" data-tm-tab="tools">Tools</a></li>
         </ul>
 
         <div class="nav-actions">
+          <button
+            type="button"
+            class="fav-nav-btn"
+            id="navFavFilterBtn"
+            title="Show saved favourites in Explore"
+            aria-label="Filter saved favourites"
+            aria-pressed="false"
+            onclick="toggleSavedOnlyFilter(true)"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20s-7.5-4.7-9.2-9C1.4 7.4 3.6 4.5 7 4.5c2 0 3.7 1.1 5 2.8 1.3-1.7 3-2.8 5-2.8 3.4 0 5.6 2.9 4.2 6.5C19.5 15.3 12 20 12 20z"/>
+            </svg>
+            <span id="navFavCount">0</span>
+          </button>
+
           <button
             type="button"
             class="theme-toggle"
@@ -69,10 +87,6 @@
           </button>
 
           <span class="net-status" id="netStatus" role="status" aria-live="polite">Online</span>
-
-          <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="navLinks" onclick="toggleMobileNav()">
-            Menu
-          </button>
         </div>
       </nav>
     </div>
@@ -93,7 +107,7 @@
           </h1>
 
           <p class="hero-copy">
-            Search worldwide destinations with offline map support, itinerary planning, budgets, packing checklists, weather, and currency conversion.
+            Search worldwide destinations with cached photos, offline map bounds, GPS navigation, smart trip planning, expense splitting, and translation.
           </p>
 
           <div class="hero-actions">
@@ -101,11 +115,11 @@
               <label class="sr-only" for="searchInput">Search for a destination</label>
               <input type="text" id="searchInput" placeholder="Search for a destination..." autocomplete="off" />
             </div>
-            <a class="btn btn-primary hero-btn" href="#explore" onclick="document.getElementById('explore').scrollIntoView({ behavior: 'smooth' }); return false;">Explore</a>
+            <a class="btn btn-primary hero-btn" href="#explore" onclick="document.getElementById('exploreHeading').scrollIntoView({ behavior: 'smooth' }); return false;">Explore</a>
           </div>
 
           <p class="hero-footnote">
-            Offline-ready: saved destinations, trip plans, cached currency rates, phrasebook &amp; Ooty offline map (local bounds).
+            Offline-ready: saved destinations, cached photos, trip plans, expenses, phrasebook &amp; Ooty offline map.
           </p>
         </div>
       </section>
@@ -113,7 +127,7 @@
   </header>
 
   <main class="page-main">
-    <!-- PAGE 1: Explore -->
+    <!-- TAB 1: EXPLORE -->
     <section class="section-block" id="explore" data-tm-page="explore" aria-labelledby="exploreHeading">
       <div class="bento-grid" id="tmBentoGrid" aria-label="Travel quick widgets">
         <button type="button" class="bento-tile bento-map" data-tm-tab="map">
@@ -122,7 +136,7 @@
           <div class="bento-tile-bottom">
             <span class="bento-eyebrow">Interactive Map</span>
             <strong class="bento-title">Ooty &amp; Worldwide</strong>
-            <span class="bento-sub">Map, GPS &amp; nearby places →</span>
+            <span class="bento-sub">Distance, GPS &amp; nearby places →</span>
           </div>
         </button>
 
@@ -147,7 +161,7 @@
         <button type="button" class="bento-tile bento-sky bento-weather" data-tm-tab="tools">
           <div class="bento-top-row">
             <span class="bento-eyebrow">Weather</span>
-            <span class="bento-chip">Live</span>
+            <span class="bento-chip">Tools</span>
           </div>
           <strong class="bento-metric" id="bentoWeatherValue">--°C</strong>
           <span class="bento-sub" id="bentoWeatherSub">Check live conditions</span>
@@ -162,13 +176,13 @@
           <span class="bento-sub-sm" id="bentoPackSub">0/0 items</span>
         </button>
 
-        <button type="button" class="bento-tile bento-surface bento-fav" data-tm-tab="favourites">
+        <button type="button" class="bento-tile bento-surface bento-fav" onclick="toggleSavedOnlyFilter(true)">
           <div class="bento-top-row">
             <span class="bento-eyebrow">Saved</span>
             <span class="bento-heart" aria-hidden="true">♥</span>
           </div>
           <strong class="bento-metric-sm" id="bentoFavValue">0</strong>
-          <span class="bento-sub-sm" id="bentoFavSub">Favourites</span>
+          <span class="bento-sub-sm" id="bentoFavSub">Tap to filter</span>
         </button>
 
         <button type="button" class="bento-tile bento-obsidian bento-currency" data-tm-tab="tools">
@@ -180,22 +194,22 @@
           <span class="bento-sub" id="bentoCurrencySub">Convert &amp; save rates offline</span>
         </button>
 
-        <button type="button" class="bento-tile bento-surface bento-phrase" data-tm-tab="tools">
+        <button type="button" class="bento-tile bento-surface bento-phrase" data-tm-tab="translator">
           <div class="bento-top-row">
-            <span class="bento-eyebrow">Phrasebook</span>
+            <span class="bento-eyebrow">Translator</span>
             <span class="bento-chip-subtle">Offline</span>
           </div>
           <strong class="bento-title-dark">வணக்கம் · नमस्ते</strong>
-          <span class="bento-sub">English, Tamil &amp; Hindi</span>
+          <span class="bento-sub">Translator &amp; phrasebook</span>
         </button>
 
-        <button type="button" class="bento-tile bento-surface bento-status" data-tm-tab="explore">
+        <button type="button" class="bento-tile bento-surface bento-status" data-tm-tab="memories">
           <div class="bento-top-row">
-            <span class="bento-eyebrow">Offline Vault</span>
+            <span class="bento-eyebrow">Memories</span>
             <span class="bento-live-pill" id="bentoNetState">Online</span>
           </div>
           <strong class="bento-metric-sm" id="bentoDestCount">8</strong>
-          <span class="bento-sub">Stored on this device</span>
+          <span class="bento-sub">Places stored on this device</span>
         </button>
       </div>
 
@@ -204,46 +218,53 @@
           <p class="section-kicker">DISCOVER</p>
           <h2 id="exploreHeading">Popular Destinations</h2>
         </div>
-        <p class="section-note">Saved on this device for offline access; destinations without a photo use built-in offline artwork.</p>
+        <div class="explore-header-actions">
+          <button type="button" class="p2-pill saved-filter-pill" id="savedOnlyToggleBtn" aria-pressed="false" onclick="toggleSavedOnlyFilter()">
+            ♡ Saved Only (<span id="savedFilterCount">0</span>)
+          </button>
+          <span class="cache-legend-note">Photos auto-cache offline when viewed online</span>
+        </div>
       </div>
-<div class="p2-filter-bar" id="p2CategoryBar" role="group" aria-label="Filter destinations by category"></div>
+
+      <div class="p2-filter-bar" id="p2CategoryBar" role="group" aria-label="Filter destinations by category"></div>
 
       <div class="p2-recent-wrap tm-page-hidden" id="p2RecentWrap">
         <span class="p2-recent-label">Recently Viewed:</span>
         <div id="p2RecentList" class="p2-recent-list"></div>
       </div>
-      <div class="explore-layout"> 
-        <div id="destinationList" class="cards-grid destination-grid" aria-live="polite"></div>
+
+      <div class="explore-layout">
+        <div class="shelf-wrap">
+          <button type="button" class="shelf-arrow shelf-arrow-left" id="destPrevBtn" aria-label="Scroll destinations left" onclick="scrollDestShelf(-1)">‹</button>
+          <div id="destinationList" class="cards-grid destination-grid" aria-live="polite"></div>
+          <button type="button" class="shelf-arrow shelf-arrow-right" id="destNextBtn" aria-label="Scroll destinations right" onclick="scrollDestShelf(1)">›</button>
+        </div>
 
         <aside class="panel details-panel" id="details" aria-label="Destination Details">
           <p class="panel-kicker">Destination Details</p>
-          <h2>Destination Details</h2>
-          <p class="muted-copy">Select a destination to see its details.</p>
+          <h2>Select a destination</h2>
+          <p class="muted-copy">Choose any destination above to see visiting info, photos, and quick actions.</p>
         </aside>
       </div>
     </section>
 
-    <!-- PAGE 2: Map & GPS -->
+    <!-- TAB 2: MAP & GPS (Separated Distance & Live GPS) -->
     <section class="section-block tm-page-hidden" id="maps" data-tm-page="map" aria-labelledby="mapsHeading">
       <div class="section-header">
         <div>
-          <p class="section-kicker">EXPLORE</p>
+          <p class="section-kicker">MAP &amp; NAVIGATION</p>
           <h2 id="mapsHeading">Interactive Map, GPS &amp; Nearby Places</h2>
         </div>
-        <p class="section-note">Offline vector map covers Ooty bounds; worldwide search, nearby places &amp; routing require internet.</p>
+        <p class="section-note">Offline vector map covers Ooty bounds; visited tiles &amp; last-known places stay cached.</p>
       </div>
 
       <div class="panel map-controls-panel">
-        <div class="search-row">
+        <div class="search-row" style="margin-top:0;">
           <label class="sr-only" for="locationSearch">Search any place in the world</label>
           <input type="text" id="locationSearch" placeholder="Search any place in the world..." />
           <button type="button" id="locationSearchBtn" class="btn btn-primary">Search Location</button>
-        </div>
-
-        <div class="gps-row">
-          <button type="button" class="btn btn-secondary" onclick="getCurrentLocation()">Use My Current Location</button>
-          <button type="button" class="btn btn-ghost" onclick="stopGPSTracking()">Stop GPS Tracking</button>
-          <p id="gpsStatus" class="status-pill" role="status" aria-live="polite">Your current location is not detected yet.</p>
+          <button type="button" class="btn btn-ghost" onclick="recenterMapOnUser()">My Location</button>
+          <button type="button" class="btn btn-ghost" onclick="clearMapOverlays()">Clear Route</button>
         </div>
       </div>
 
@@ -253,130 +274,271 @@
             Loading map...
           </div>
           <div id="travelMap" class="map-canvas" aria-label="Interactive Travel Map"></div>
+
+          <div id="mapPlaceCard" class="map-place-card tm-page-hidden" role="region" aria-label="Selected place">
+            <button type="button" class="map-place-close" onclick="closeMapPlaceCard()" aria-label="Close place card">×</button>
+            <div class="map-place-body">
+              <span class="map-place-badge" id="mapPlaceBadge">Place</span>
+              <h4 id="mapPlaceTitle">Place</h4>
+              <p id="mapPlaceSub" class="muted-copy"></p>
+            </div>
+            <div class="map-place-actions">
+              <button type="button" class="btn btn-primary" id="mapPlaceDirectionsBtn">Directions</button>
+              <button type="button" class="btn btn-ghost" id="mapPlaceFavBtn">♡ Save</button>
+            </div>
+          </div>
         </div>
         <p class="map-caption">
-          Map coverage: Worldwide map loads online and caches visited areas; built-in offline vector map covers Ooty bounds (11.30–11.55°N, 76.55–76.85°E).
+          Use the top-right map layers button to switch between the Worldwide Map and the local Ooty Offline Map (11.30–11.55°N, 76.55–76.85°E).
         </p>
       </div>
 
-      <div class="panel">
-        <h3>Distance &amp; GPS Directions</h3>
-        <div class="form-grid-2">
-          <label class="field">
-            <span>Starting Location</span>
-            <input type="text" id="startLocation" placeholder="Starting location" />
-          </label>
-          <label class="field">
-            <span>Destination</span>
-            <input type="text" id="endLocation" placeholder="Destination" />
-          </label>
+      <div class="split-grid">
+        <div class="panel panel-accent-sky">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">MODULE 1</p>
+              <h3>Distance Calculator</h3>
+            </div>
+            <span class="badge">Offline Estimate Ready</span>
+          </div>
+
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Starting Location</span>
+              <input type="text" id="startLocation" placeholder="e.g. Ooty or My Location" />
+            </label>
+            <label class="field">
+              <span>Destination</span>
+              <input type="text" id="endLocation" placeholder="e.g. Mysore Palace" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button type="button" class="btn btn-primary" onclick="calculateDistance()">Calculate Distance &amp; Route</button>
+          </div>
+          <div id="distanceResult" class="result-box">
+            <p class="muted-copy">Enter two places to calculate distance, travel time, and route. Falls back to offline straight-line estimate when disconnected.</p>
+          </div>
         </div>
-        <div class="button-row">
-          <button type="button" class="btn btn-primary" onclick="calculateDistance()">Calculate Route</button>
-          <button type="button" class="btn btn-secondary" onclick="getDirectionsFromGPS()">Get Directions from My Location</button>
-        </div>
-        <div id="distanceResult" class="result-box">
-          <p class="muted-copy">Enter two locations to calculate your route.</p>
+
+        <div class="panel panel-accent-forest">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">MODULE 2</p>
+              <h3>Live GPS &amp; Navigation</h3>
+            </div>
+            <span class="status-pill" id="gpsLivePill">Standby</span>
+          </div>
+
+          <div class="gps-row" style="margin-top:0;">
+            <button type="button" class="btn btn-primary" onclick="getCurrentLocation()">Start Live GPS</button>
+            <button type="button" class="btn btn-ghost" onclick="stopGPSTracking()">Stop GPS</button>
+          </div>
+
+          <div id="gpsStatus" class="gps-stats-grid" role="status" aria-live="polite">
+            <div class="gps-stat-chip"><span>Status</span><strong>Not started</strong></div>
+            <div class="gps-stat-chip"><span>Accuracy</span><strong>—</strong></div>
+            <div class="gps-stat-chip"><span>Speed</span><strong>—</strong></div>
+          </div>
+
+          <label class="field" style="margin-top:0.85rem;">
+            <span>Navigate To</span>
+            <div class="search-row" style="margin-top:0;">
+              <input type="text" id="gpsNavDestination" placeholder="Destination for live directions..." />
+              <button type="button" class="btn btn-secondary" onclick="getDirectionsFromGPS()">Start Route</button>
+            </div>
+          </label>
+
+          <div id="gpsNavResult" class="result-box">
+            <p class="muted-copy">Activate GPS and enter a destination for live tracking and turn-by-turn cards.</p>
+          </div>
         </div>
       </div>
 
       <div class="split-grid">
         <div class="panel">
           <div class="panel-head">
-            <h3>Nearby Tourist Attractions</h3>
-            <span class="badge">Attractions</span>
+            <div>
+              <h3>Nearby Tourist Attractions</h3>
+              <span id="attrStatusBadge" class="source-badge is-idle">Ready</span>
+            </div>
+            <button type="button" class="btn btn-ghost" onclick="retryNearbyAttractions()">Refresh</button>
           </div>
           <div id="attractionsList" class="cards-grid attractions-grid">
-            <p class="muted-copy">Search a destination to discover nearby attractions.</p>
+            <p class="muted-copy">Search a location or tap Start Live GPS to discover nearby attractions.</p>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h3>Nearby Facilities</h3>
-            <div class="inline-controls">
+            <div>
+              <h3>Nearby Facilities</h3>
+              <span id="facStatusBadge" class="source-badge is-idle">Ready</span>
+            </div>
+            <div class="inline-controls" style="margin-top:0;">
               <label class="sr-only" for="facilityType">Facility type</label>
-              <select id="facilityType">
-                <option value="food">Restaurants</option>
-                <option value="hotel">Hotels</option>
-                <option value="hospital">Hospitals</option>
+              <select id="facilityType" onchange="scheduleNearbyFacilities()">
+                <option value="food">Restaurants &amp; Cafés</option>
+                <option value="hotel">Hotels &amp; Stays</option>
+                <option value="hospital">Hospitals &amp; Clinics</option>
                 <option value="pharmacy">Pharmacies</option>
                 <option value="atm">ATMs</option>
                 <option value="transport">Bus &amp; Railway Stations</option>
               </select>
               <button type="button" class="btn btn-primary" onclick="loadNearbyFacilities(window.currentLatitude, window.currentLongitude)">
-                Find Nearby Facilities
+                Find Nearby
               </button>
             </div>
           </div>
           <div id="facilitiesList" class="cards-grid facilities-grid">
-            <p class="muted-copy">Select a facility to discover nearby places.</p>
+            <p class="muted-copy">Select a facility type to discover nearby places fast.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- PAGES 3, 4 & 5 container (keeps #my-trips ID intact) -->
-    <section class="section-block tm-page-hidden" id="my-trips" aria-label="Trips, Budget, Packing and Favourites">
-      <!-- PAGE 3: Plan Trip -->
-      <div class="tm-page-hidden" data-tm-page="plan">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">PLAN TRIP</p>
-            <h2 id="tripsHeading">Trip Planner &amp; Travel History</h2>
-          </div>
-          <p class="section-note">Saved on this device for offline access.</p>
+    <!-- TAB 3: PLAN TRIP (Trip Planner ONLY) -->
+    <section class="section-block tm-page-hidden" id="plan" data-tm-page="plan" aria-labelledby="planHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">ITINERARY</p>
+          <h2 id="planHeading">Trip Planner</h2>
+        </div>
+        <p class="section-note">Build and edit your day-wise stops offline. Completed trips appear in Expenses → Travel History.</p>
+      </div>
+
+      <div class="panel panel-accent-forest">
+        <div class="panel-head">
+          <h3>Active Itinerary</h3>
+          <span class="badge">Offline Ready</span>
         </div>
 
-        <div class="split-grid">
-          <div class="panel panel-accent-forest">
-            <h3>My Trip Planner</h3>
-            <div class="form-grid-2">
-              <label class="field">
-                <span>Start Date</span>
-                <input type="date" id="tripStartDate" />
-              </label>
-              <label class="field">
-                <span>End Date</span>
-                <input type="date" id="tripEndDate" />
-              </label>
-            </div>
-            <div class="button-row">
-              <button type="button" class="btn btn-primary" onclick="calculateTripDuration()">Calculate Trip Duration</button>
-            </div>
-            <p id="tripDuration" class="status-box">Select your trip dates.</p>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Start Date</span>
+            <input type="date" id="tripStartDate" />
+          </label>
+          <label class="field">
+            <span>End Date</span>
+            <input type="date" id="tripEndDate" />
+          </label>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-primary" onclick="calculateTripDuration()">Calculate Trip Duration</button>
+        </div>
+        <p id="tripDuration" class="status-box">Select your trip dates.</p>
 
-            <hr class="divider" />
+        <hr class="divider" />
 
-            <div class="form-grid-2">
-              <label class="field">
-                <span>Destination</span>
-                <input type="text" id="tripDestination" placeholder="Enter destination" />
-              </label>
-              <label class="field">
-                <span>Day Number</span>
-                <input type="number" id="tripDay" min="1" value="1" />
-              </label>
-            </div>
-            <div class="button-row">
-              <button type="button" class="btn btn-primary" onclick="addTripDestination()">Add to Trip</button>
-              <button type="button" class="btn btn-secondary" onclick="completeCurrentTrip()">Mark Trip as Completed</button>
-            </div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Destination Stop</span>
+            <input type="text" id="tripDestination" placeholder="Enter destination stop" />
+          </label>
+          <label class="field">
+            <span>Day Number</span>
+            <input type="number" id="tripDay" min="1" value="1" />
+          </label>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-primary" onclick="addTripDestination()">Add to Trip</button>
+          <button type="button" class="btn btn-secondary" onclick="completeCurrentTrip()">Mark Trip as Completed</button>
+        </div>
 
-            <div id="tripList" class="trip-list timeline-list">
-              <p class="muted-copy">No destinations added to your trip yet.</p>
-            </div>
-          </div>
-
-          <div class="panel">
-            <h3>My Travel History</h3>
-            <div id="travelHistoryList" class="history-list">
-              <p class="muted-copy">No completed trips yet.</p>
-            </div>
-          </div>
+        <div id="tripList" class="trip-list timeline-list">
+          <p class="muted-copy">No destinations added to your trip yet.</p>
         </div>
       </div>
-<div class="panel panel-accent-forest p2-panel">
+    </section>
+
+    <!-- TAB 4: EXPENSES (Saved Trips Manager + History + SINGLE Expense Tracker) -->
+    <section class="section-block tm-page-hidden" id="expenses" data-tm-page="expenses" aria-labelledby="expensesHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">TRIPS &amp; EXPENSES</p>
+          <h2 id="expensesHeading">Saved Trips &amp; Expense Tracker</h2>
+        </div>
+        <p class="section-note">Manage saved trips, review travel history, log actual spending, and split group bills offline.</p>
+      </div>
+
+      <div class="panel panel-accent-coral p2-panel">
+        <div class="panel-head">
+          <h3>Expense Tracker, Insights &amp; Bill Split</h3>
+          <div class="inline-controls" style="margin-top:0;">
+            <label class="sr-only" for="p2ExpenseFilterTrip">Filter by trip</label>
+            <select id="p2ExpenseFilterTrip" onchange="p2RefreshExpenses()">
+              <option value="">All Trips</option>
+            </select>
+            <button type="button" class="btn btn-ghost" onclick="p2ExportExpensesCsv()">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Description</span>
+            <input type="text" id="p2ExpenseTitle" placeholder="e.g. Dinner" />
+          </label>
+          <label class="field">
+            <span>Amount (₹)</span>
+            <input type="number" id="p2ExpenseAmount" min="0" placeholder="e.g. 650" />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="p2ExpenseCategory">
+              <option value="Food">Food</option>
+              <option value="Transport">Transport</option>
+              <option value="Accommodation">Accommodation</option>
+              <option value="Shopping">Shopping</option>
+              <option value="Tickets">Tickets</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Date</span>
+            <input type="date" id="p2ExpenseDate" />
+          </label>
+          <label class="field">
+            <span>Paid By</span>
+            <input type="text" id="p2ExpensePaidBy" placeholder="e.g. Me" />
+          </label>
+          <label class="field">
+            <span>Link to Trip</span>
+            <select id="p2ExpenseTrip">
+              <option value="">General (No specific trip)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="btn btn-primary" onclick="p2AddExpense()">Log Expense</button>
+        </div>
+
+        <div id="p2ExpenseSummary" class="p2-summary-box"></div>
+
+        <div class="split-grid" style="margin-top:1rem;">
+          <div>
+            <h4>Spending by Category</h4>
+            <div id="p2ExpenseChart" class="p2-bar-chart"></div>
+          </div>
+          <div>
+            <h4>Group Bill Splitter</h4>
+            <label class="field" style="margin-bottom:0.65rem;">
+              <span>Travellers (comma-separated, optional)</span>
+              <input type="text" id="p2SplitPeople" placeholder="e.g. Me, Arjun, Priya" oninput="p2RefreshExpenses()" />
+            </label>
+            <div id="p2SplitResult" class="result-box" style="margin-top:0;"></div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+        <h4>Logged Expenses</h4>
+        <div id="p2ExpensesList" class="p2-expenses-list">
+          <p class="muted-copy">No expenses logged yet.</p>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel panel-accent-forest p2-panel">
           <div class="panel-head">
             <h3>Saved Trips Manager</h3>
             <span class="badge">Full CRUD · Offline</span>
@@ -432,315 +594,252 @@
             <p class="muted-copy">No saved trips yet.</p>
           </div>
         </div>
-        <!-- PHASE 3: Memories, Travel Journal, Scrapbook & My Travel Map -->
-        <div class="panel p3-hub-panel">
-          <div class="panel-head">
-            <div>
-              <p class="panel-kicker">MEMORIES &amp; JOURNAL</p>
-              <h3>Photos, Diary, Scrapbook &amp; Visited Map</h3>
-            </div>
-            <div class="p3-stats-row">
-              <span class="badge"><strong id="p3StatPhotos">0</strong> Photos</span>
-              <span class="badge"><strong id="p3StatJournal">0</strong> Notes</span>
-              <span class="badge"><strong id="p3StatTrips">0</strong> Trips</span>
-            </div>
-          </div>
 
-          <p id="p3StorageInfo" class="muted-copy" style="margin-bottom:0.85rem;">Stored locally on this device</p>
-
-          <div class="p3-sub-nav" id="p3SubNav" role="tablist" aria-label="Memories sections">
-            <button type="button" class="p2-pill is-active" data-p3-tab="photos" onclick="p3SwitchSubTab('photos')">Photos &amp; Memories</button>
-            <button type="button" class="p2-pill" data-p3-tab="journal" onclick="p3SwitchSubTab('journal')">Travel Journal</button>
-            <button type="button" class="p2-pill" data-p3-tab="scrapbook" onclick="p3SwitchSubTab('scrapbook')">Scrapbook &amp; Timeline</button>
-            <button type="button" class="p2-pill" data-p3-tab="map" onclick="p3SwitchSubTab('map')">My Travel Map</button>
-          </div>
-
-          <!-- Sub-Tab 1: Photos & Memories -->
-          <div data-p3-pane="photos">
-            <div class="form-grid-3">
-              <label class="field field-span">
-                <span>Upload Photos (auto-compressed for offline storage)</span>
-                <input type="file" id="p3PhotoFiles" accept="image/*" multiple />
-              </label>
-              <label class="field">
-                <span>Caption</span>
-                <input type="text" id="p3PhotoCaption" placeholder="e.g. Tea gardens sunrise" />
-              </label>
-              <label class="field">
-                <span>Location Tag</span>
-                <input type="text" id="p3PhotoLocation" placeholder="e.g. Ooty" />
-              </label>
-              <label class="field">
-                <span>Date</span>
-                <input type="date" id="p3PhotoDate" />
-              </label>
-              <label class="field field-span">
-                <span>Link to Trip</span>
-                <select id="p3PhotoTrip">
-                  <option value="">No specific trip</option>
-                </select>
-              </label>
-            </div>
-            <div class="button-row" style="justify-content:space-between;">
-              <button type="button" class="btn btn-primary" onclick="p3UploadPhotos()">Save Photos Offline</button>
-              <select id="p3PhotoFilterTrip" class="p2-inline-select" onchange="p3RenderPhotos()" aria-label="Filter photos by trip">
-                <option value="">All Trips</option>
-              </select>
-            </div>
-            <div id="p3PhotosGrid" class="p3-photos-grid"></div>
-          </div>
-
-          <!-- Sub-Tab 2: Personal Travel Journal -->
-          <div data-p3-pane="journal" class="tm-page-hidden">
-            <div class="form-grid-2">
-              <label class="field">
-                <span>Entry Title</span>
-                <input type="text" id="p3JournalTitle" placeholder="e.g. Evening at Doddabetta Peak" />
-              </label>
-              <label class="field">
-                <span>Date</span>
-                <input type="date" id="p3JournalDate" />
-              </label>
-              <label class="field">
-                <span>Location</span>
-                <input type="text" id="p3JournalLocation" placeholder="e.g. Ooty" />
-              </label>
-              <label class="field">
-                <span>Rating</span>
-                <select id="p3JournalRating">
-                  <option value="5">★★★★★ (5/5)</option>
-                  <option value="4">★★★★☆ (4/5)</option>
-                  <option value="3">★★★☆☆ (3/5)</option>
-                  <option value="2">★★☆☆☆ (2/5)</option>
-                  <option value="1">★☆☆☆☆ (1/5)</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Link to Trip</span>
-                <select id="p3JournalTrip">
-                  <option value="">No specific trip</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Attach Saved Photo</span>
-                <select id="p3JournalPhoto">
-                  <option value="">No photo attached</option>
-                </select>
-              </label>
-              <label class="field field-span">
-                <span>Diary Notes</span>
-                <textarea id="p3JournalBody" rows="3" placeholder="Write about what you saw, ate, and loved..."></textarea>
-              </label>
-            </div>
-            <div class="button-row">
-              <button type="button" id="p3SaveJournalBtn" class="btn btn-primary" onclick="p3SaveJournal()">Save Entry</button>
-              <button type="button" id="p3CancelJournalBtn" class="btn btn-ghost tm-page-hidden" onclick="p3ResetJournal()">Cancel Edit</button>
-            </div>
-            <hr class="divider" />
-            <div class="search-row" style="margin-bottom:0.85rem;">
-              <input type="text" id="p3JournalSearch" placeholder="Search journal entries..." oninput="p3RenderJournal()" />
-              <select id="p3JournalFilterTrip" class="p2-inline-select" onchange="p3RenderJournal()" aria-label="Filter journal by trip">
-                <option value="">All Trips</option>
-              </select>
-            </div>
-            <div id="p3JournalList" class="p3-journal-list"></div>
-          </div>
-
-          <!-- Sub-Tab 3: Digital Scrapbook & Journey Timeline -->
-          <div data-p3-pane="scrapbook" class="tm-page-hidden">
-            <div class="button-row" style="justify-content:space-between;margin-top:0;margin-bottom:1rem;">
-              <select id="p3ScrapbookFilterTrip" class="p2-inline-select" onchange="p3RenderScrapbook()" aria-label="Filter scrapbook by trip">
-                <option value="">All Trips &amp; History</option>
-              </select>
-              <div class="inline-controls" style="margin-top:0;">
-                <button type="button" class="btn btn-primary" onclick="p3ExportScrapbookPdf()">Export PDF Album</button>
-                <button type="button" class="btn btn-ghost" onclick="p3ShareScrapbook()">Share</button>
-              </div>
-            </div>
-            <div id="p3ScrapbookView"></div>
-          </div>
-
-          <!-- Sub-Tab 4: My Travel Map (Visited Destinations) -->
-          <div data-p3-pane="map" class="tm-page-hidden">
-            <div class="panel-head">
-              <p id="p3VisitedStatus" class="muted-copy">Tag locations in photos, journal entries, completed trips, or favourites to pin them here.</p>
-              <span id="p3VisitedCount" class="badge">0 Visited Pins</span>
-            </div>
-            <div id="p3VisitedMap" class="p3-visited-map" aria-label="My Travel Map showing visited destinations"></div>
-          </div>
-        </div>
-      <!-- PAGE 4: Budget & Pack -->
-      <div class="tm-page-hidden" data-tm-page="budget">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">BUDGET &amp; PACK</p>
-            <h2>Trip Budget &amp; Packing Checklist</h2>
-          </div>
-          <p class="section-note">Saved on this device for offline access.</p>
-        </div>
-
-        <div class="split-grid">
-          <div class="panel panel-accent-coral">
-            <h3>Trip Budget Calculator</h3>
-            <div class="form-grid-2">
-              <label class="field">
-                <span>Accommodation Cost Per Night (₹)</span>
-                <input type="number" id="hotelCost" min="0" placeholder="Enter hotel cost" />
-              </label>
-              <label class="field">
-                <span>Number of Nights</span>
-                <input type="number" id="hotelNights" min="0" value="1" />
-              </label>
-              <label class="field">
-                <span>Food Cost Per Day (₹)</span>
-                <input type="number" id="foodCost" min="0" placeholder="Enter food cost" />
-              </label>
-              <label class="field">
-                <span>Transportation Cost (₹)</span>
-                <input type="number" id="transportCost" min="0" placeholder="Enter transport cost" />
-              </label>
-              <label class="field field-span">
-                <span>Other Expenses (₹)</span>
-                <input type="number" id="otherCost" min="0" placeholder="Enter other expenses" />
-              </label>
-            </div>
-            <button type="button" class="btn btn-primary" onclick="calculateTripBudget()">Calculate Budget</button>
-            <div id="budgetResult" class="result-box receipt-box">
-              <p class="muted-copy">Your estimated trip budget will appear here.</p>
-            </div>
-          </div>
-
-          <div class="panel panel-accent-amber">
-            <div class="panel-head">
-              <h3>Smart Packing Checklist</h3>
-              <span id="packingProgress" class="badge">0 items packed.</span>
-            </div>
-            <div class="packing-meter" aria-hidden="true">
-              <div class="packing-meter-fill" id="packingMeterFill"></div>
-            </div>
-            <div class="p2-smart-pack-row">
-              <label class="sr-only" for="p2PackPreset">Destination type</label>
-              <select id="p2PackPreset">
-                <option value="general">General Trip</option>
-                <option value="mountains">Mountains / Cool Weather</option>
-                <option value="beaches">Beaches / Coastal</option>
-                <option value="city">City &amp; Sightseeing</option>
-              </select>
-              <button type="button" class="btn btn-secondary" onclick="p2GenerateSmartPacking()">Smart Suggest</button>
-            </div>
-            <div class="search-row">
-              <label class="sr-only" for="packingItem">Add packing item</label>
-              <input type="text" id="packingItem" placeholder="Enter an item (e.g. Clothes)" />
-              <button type="button" class="btn btn-primary" onclick="addPackingItem()">Add Item</button>
-            </div>
-            <div id="packingList" class="packing-list">
-              <p class="muted-copy">Your packing checklist is empty.</p>
-            </div>
+        <div class="panel">
+          <h3>My Travel History</h3>
+          <div id="travelHistoryList" class="history-list">
+            <p class="muted-copy">No completed trips yet.</p>
           </div>
         </div>
       </div>
-<div class="panel panel-accent-coral p2-panel">
-          <div class="panel-head">
-            <h3>Expense Tracker, Insights &amp; Bill Split</h3>
-            <div class="inline-controls" style="margin-top:0;">
-              <label class="sr-only" for="p2ExpenseFilterTrip">Filter by trip</label>
-              <select id="p2ExpenseFilterTrip" onchange="p2RefreshExpenses()">
-                <option value="">All Trips</option>
-              </select>
-              <button type="button" class="btn btn-ghost" onclick="p2ExportExpensesCsv()">Export CSV</button>
-            </div>
-          </div>
+    </section>
 
+    <!-- TAB 5: MEMORIES (Photos, Diary, Scrapbook & Visited Map) -->
+    <section class="section-block tm-page-hidden" id="memories" data-tm-page="memories" aria-labelledby="memoriesHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">MEMORIES &amp; JOURNAL</p>
+          <h2 id="memoriesHeading">Photos, Diary, Scrapbook &amp; Visited Map</h2>
+        </div>
+        <p class="section-note">Compressed and stored locally so your travel albums work offline.</p>
+      </div>
+
+      <div class="panel p3-hub-panel">
+        <div class="panel-head">
+          <p id="p3StorageInfo" class="muted-copy">Stored locally on this device</p>
+          <div class="p3-stats-row">
+            <span class="badge"><strong id="p3StatPhotos">0</strong> Photos</span>
+            <span class="badge"><strong id="p3StatJournal">0</strong> Notes</span>
+            <span class="badge"><strong id="p3StatTrips">0</strong> Trips</span>
+          </div>
+        </div>
+
+        <div class="p3-sub-nav" id="p3SubNav" role="tablist" aria-label="Memories sections">
+          <button type="button" class="p2-pill is-active" data-p3-tab="photos" onclick="p3SwitchSubTab('photos')">Photos &amp; Memories</button>
+          <button type="button" class="p2-pill" data-p3-tab="journal" onclick="p3SwitchSubTab('journal')">Travel Journal</button>
+          <button type="button" class="p2-pill" data-p3-tab="scrapbook" onclick="p3SwitchSubTab('scrapbook')">Scrapbook &amp; Timeline</button>
+          <button type="button" class="p2-pill" data-p3-tab="map" onclick="p3SwitchSubTab('map')">My Travel Map</button>
+        </div>
+
+        <div data-p3-pane="photos">
           <div class="form-grid-3">
-            <label class="field">
-              <span>Description</span>
-              <input type="text" id="p2ExpenseTitle" placeholder="e.g. Dinner" />
+            <label class="field field-span">
+              <span>Upload Photos (auto-compressed for offline storage)</span>
+              <input type="file" id="p3PhotoFiles" accept="image/*" multiple />
             </label>
             <label class="field">
-              <span>Amount (₹)</span>
-              <input type="number" id="p2ExpenseAmount" min="0" placeholder="e.g. 650" />
+              <span>Caption</span>
+              <input type="text" id="p3PhotoCaption" placeholder="e.g. Tea gardens sunrise" />
             </label>
             <label class="field">
-              <span>Category</span>
-              <select id="p2ExpenseCategory">
-                <option value="Food">Food</option>
-                <option value="Transport">Transport</option>
-                <option value="Accommodation">Accommodation</option>
-                <option value="Shopping">Shopping</option>
-                <option value="Tickets">Tickets</option>
-                <option value="Other">Other</option>
-              </select>
+              <span>Location Tag</span>
+              <input type="text" id="p3PhotoLocation" placeholder="e.g. Ooty" />
             </label>
             <label class="field">
               <span>Date</span>
-              <input type="date" id="p2ExpenseDate" />
+              <input type="date" id="p3PhotoDate" />
             </label>
-            <label class="field">
-              <span>Paid By</span>
-              <input type="text" id="p2ExpensePaidBy" placeholder="e.g. Me" />
-            </label>
-            <label class="field">
+            <label class="field field-span">
               <span>Link to Trip</span>
-              <select id="p2ExpenseTrip">
-                <option value="">General (No specific trip)</option>
+              <select id="p3PhotoTrip">
+                <option value="">No specific trip</option>
               </select>
             </label>
           </div>
+          <div class="button-row" style="justify-content:space-between;">
+            <button type="button" class="btn btn-primary" onclick="p3UploadPhotos()">Save Photos Offline</button>
+            <select id="p3PhotoFilterTrip" class="p2-inline-select" onchange="p3RenderPhotos()" aria-label="Filter photos by trip">
+              <option value="">All Trips</option>
+            </select>
+          </div>
+          <div id="p3PhotosGrid" class="p3-photos-grid"></div>
+        </div>
 
+        <div data-p3-pane="journal" class="tm-page-hidden">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Entry Title</span>
+              <input type="text" id="p3JournalTitle" placeholder="e.g. Evening at Doddabetta Peak" />
+            </label>
+            <label class="field">
+              <span>Date</span>
+              <input type="date" id="p3JournalDate" />
+            </label>
+            <label class="field">
+              <span>Location</span>
+              <input type="text" id="p3JournalLocation" placeholder="e.g. Ooty" />
+            </label>
+            <label class="field">
+              <span>Rating</span>
+              <select id="p3JournalRating">
+                <option value="5">★★★★★ (5/5)</option>
+                <option value="4">★★★★☆ (4/5)</option>
+                <option value="3">★★★☆☆ (3/5)</option>
+                <option value="2">★★☆☆☆ (2/5)</option>
+                <option value="1">★☆☆☆☆ (1/5)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Link to Trip</span>
+              <select id="p3JournalTrip">
+                <option value="">No specific trip</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Attach Saved Photo</span>
+              <select id="p3JournalPhoto">
+                <option value="">No photo attached</option>
+              </select>
+            </label>
+            <label class="field field-span">
+              <span>Diary Notes</span>
+              <textarea id="p3JournalBody" rows="3" placeholder="Write about what you saw, ate, and loved..."></textarea>
+            </label>
+          </div>
           <div class="button-row">
-            <button type="button" class="btn btn-primary" onclick="p2AddExpense()">Log Expense</button>
+            <button type="button" id="p3SaveJournalBtn" class="btn btn-primary" onclick="p3SaveJournal()">Save Entry</button>
+            <button type="button" id="p3CancelJournalBtn" class="btn btn-ghost tm-page-hidden" onclick="p3ResetJournal()">Cancel Edit</button>
           </div>
-
-          <div id="p2ExpenseSummary" class="p2-summary-box"></div>
-
-          <div class="split-grid" style="margin-top:1rem;">
-            <div>
-              <h4>Spending by Category</h4>
-              <div id="p2ExpenseChart" class="p2-bar-chart"></div>
-            </div>
-            <div>
-              <h4>Group Bill Splitter</h4>
-              <label class="field" style="margin-bottom:0.65rem;">
-                <span>Travellers (comma-separated, optional)</span>
-                <input type="text" id="p2SplitPeople" placeholder="e.g. Me, Arjun, Priya" oninput="p2RefreshExpenses()" />
-              </label>
-              <div id="p2SplitResult" class="result-box" style="margin-top:0;"></div>
-            </div>
-          </div>
-
           <hr class="divider" />
-          <h4>Logged Expenses</h4>
-          <div id="p2ExpensesList" class="p2-expenses-list">
-            <p class="muted-copy">No expenses logged yet.</p>
+          <div class="search-row" style="margin-bottom:0.85rem;">
+            <input type="text" id="p3JournalSearch" placeholder="Search journal entries..." oninput="p3RenderJournal()" />
+            <select id="p3JournalFilterTrip" class="p2-inline-select" onchange="p3RenderJournal()" aria-label="Filter journal by trip">
+              <option value="">All Trips</option>
+            </select>
           </div>
-        </div>
-      <!-- PAGE 5: Favourites -->
-      <div class="tm-page-hidden" data-tm-page="favourites">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">FAVOURITES</p>
-            <h2>My Favourite Destinations</h2>
-          </div>
-          <p class="section-note">Saved on this device for offline access.</p>
+          <div id="p3JournalList" class="p3-journal-list"></div>
         </div>
 
-        <div class="panel">
+        <div data-p3-pane="scrapbook" class="tm-page-hidden">
+          <div class="button-row" style="justify-content:space-between;margin-top:0;margin-bottom:1rem;">
+            <select id="p3ScrapbookFilterTrip" class="p2-inline-select" onchange="p3RenderScrapbook()" aria-label="Filter scrapbook by trip">
+              <option value="">All Trips &amp; History</option>
+            </select>
+            <div class="inline-controls" style="margin-top:0;">
+              <button type="button" class="btn btn-primary" onclick="p3ExportScrapbookPdf()">Export PDF Album</button>
+              <button type="button" class="btn btn-ghost" onclick="p3ShareScrapbook()">Share</button>
+            </div>
+          </div>
+          <div id="p3ScrapbookView"></div>
+        </div>
+
+        <div data-p3-pane="map" class="tm-page-hidden">
           <div class="panel-head">
-            <h3>Saved Collection</h3>
-            <span class="badge">Offline Ready</span>
+            <p id="p3VisitedStatus" class="muted-copy">Tag locations in photos, journal entries, completed trips, or favourites to pin them here.</p>
+            <span id="p3VisitedCount" class="badge">0 Visited Pins</span>
           </div>
-          <div id="favouritesList" class="cards-grid destination-grid">
-            <p class="muted-copy">Your favourite destinations will appear here.</p>
-          </div>
+          <div id="p3VisitedMap" class="p3-visited-map" aria-label="My Travel Map showing visited destinations"></div>
         </div>
       </div>
-      <!-- PHASE 5: Smart Assistant, Stats & Insights, Profile & Backup -->
-      <div class="panel p5-hub-panel" data-tm-page="favourites">
+    </section>
+
+    <!-- TAB 6: BUDGET & CHECKLIST (Budget + Horizontal Packing ONLY) -->
+    <section class="section-block tm-page-hidden" id="budget" data-tm-page="budget" aria-labelledby="budgetHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">BUDGET &amp; CHECKLIST</p>
+          <h2 id="budgetHeading">Trip Budget &amp; Packing Checklist</h2>
+        </div>
+        <p class="section-note">Estimate costs and pack smoothly using horizontal category lanes.</p>
+      </div>
+
+      <div class="panel panel-accent-coral">
+        <h3>Trip Budget Calculator</h3>
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Accommodation / Night (₹)</span>
+            <input type="number" id="hotelCost" min="0" placeholder="Enter hotel cost" />
+          </label>
+          <label class="field">
+            <span>Number of Nights</span>
+            <input type="number" id="hotelNights" min="0" value="1" />
+          </label>
+          <label class="field">
+            <span>Food Cost / Day (₹)</span>
+            <input type="number" id="foodCost" min="0" placeholder="Enter food cost" />
+          </label>
+          <label class="field">
+            <span>Transportation Cost (₹)</span>
+            <input type="number" id="transportCost" min="0" placeholder="Enter transport cost" />
+          </label>
+          <label class="field">
+            <span>Other Expenses (₹)</span>
+            <input type="number" id="otherCost" min="0" placeholder="Enter other expenses" />
+          </label>
+          <div class="field" style="justify-content:flex-end;">
+            <button type="button" class="btn btn-primary" onclick="calculateTripBudget()">Calculate Budget</button>
+          </div>
+        </div>
+        <div id="budgetResult" class="result-box receipt-box">
+          <p class="muted-copy">Your estimated trip budget will appear here.</p>
+        </div>
+      </div>
+
+      <div class="panel panel-accent-amber">
         <div class="panel-head">
           <div>
-            <p class="panel-kicker">ASSISTANT, INSIGHTS &amp; SETTINGS</p>
-            <h3>Smart Planner, Stats &amp; Backup</h3>
+            <h3>Smart Packing Checklist</h3>
+            <p class="muted-copy">Scroll horizontally across category lanes to pack effortlessly.</p>
           </div>
+          <span id="packingProgress" class="badge">0/0 items packed (0%)</span>
+        </div>
+
+        <div class="packing-meter" aria-hidden="true">
+          <div class="packing-meter-fill" id="packingMeterFill"></div>
+        </div>
+
+        <div class="packing-controls-bar">
+          <div class="p2-smart-pack-row" style="margin-bottom:0;">
+            <label class="sr-only" for="p2PackPreset">Destination type</label>
+            <select id="p2PackPreset">
+              <option value="general">General Trip</option>
+              <option value="mountains">Mountains / Cool Weather</option>
+              <option value="beaches">Beaches / Coastal</option>
+              <option value="city">City &amp; Sightseeing</option>
+            </select>
+            <button type="button" class="btn btn-secondary" onclick="p2GenerateSmartPacking()">Smart Suggest</button>
+          </div>
+
+          <div class="search-row" style="margin-top:0;flex:1 1 280px;">
+            <label class="sr-only" for="packingItem">Add packing item</label>
+            <input type="text" id="packingItem" placeholder="Add item (e.g. Sunglasses, Charger)..." />
+            <button type="button" class="btn btn-primary" onclick="addPackingItem()">Add Item</button>
+          </div>
+        </div>
+
+        <div class="shelf-wrap" style="margin-top:1rem;">
+          <button type="button" class="shelf-arrow shelf-arrow-left" aria-label="Scroll packing lanes left" onclick="scrollPackingShelf(-1)">‹</button>
+          <div id="packingList" class="packing-lanes" aria-live="polite">
+            <p class="muted-copy">Your packing checklist is empty.</p>
+          </div>
+          <button type="button" class="shelf-arrow shelf-arrow-right" aria-label="Scroll packing lanes right" onclick="scrollPackingShelf(1)">›</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 7: SMART PLANNER & BACKUP (+ Safety / Clocks / Offline Manager) -->
+    <section class="section-block tm-page-hidden" id="assistant" data-tm-page="assistant" aria-labelledby="assistantHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">SMART PLANNER &amp; BACKUP</p>
+          <h2 id="assistantHeading">Assistant, Stats, Safety &amp; Offline Backup</h2>
+        </div>
+        <p class="section-note">Rule-based itinerary planner, trip insights, emergency safety card, and full JSON backup.</p>
+      </div>
+
+      <div class="panel p5-hub-panel">
+        <div class="panel-head">
+          <h3>Smart Planner, Stats &amp; Backup</h3>
           <span class="badge">Offline Ready</span>
         </div>
 
@@ -750,7 +849,6 @@
           <button type="button" class="p2-pill" data-p5-tab="settings" onclick="p5SwitchSubTab('settings')">Profile &amp; Backup</button>
         </div>
 
-        <!-- Sub-Tab 1: Smart Travel Assistant -->
         <div data-p5-pane="assistant">
           <div class="form-grid-2">
             <label class="field">
@@ -789,7 +887,6 @@
           </div>
         </div>
 
-        <!-- Sub-Tab 2: Stats, Trip Cost Insights & Badges -->
         <div data-p5-pane="stats" class="tm-page-hidden">
           <div id="p5StatsGrid" class="p5-stats-grid"></div>
           <hr class="divider" />
@@ -803,7 +900,6 @@
           <div id="p5BadgesGrid" class="p5-badges-grid"></div>
         </div>
 
-        <!-- Sub-Tab 3: Profile, Preferences & Backup/Restore -->
         <div data-p5-pane="settings" class="tm-page-hidden">
           <div class="form-grid-2">
             <label class="field">
@@ -861,129 +957,12 @@
           <button type="button" class="btn btn-ghost" style="color:var(--accent-coral);" onclick="p5ResetAllData()">Reset All Local Data</button>
         </div>
       </div>
-    </section>
 
-    <!-- PAGE 6: Tools -->
-    <section class="section-block tm-page-hidden" id="essentials" data-tm-page="tools" aria-labelledby="essentialsHeading">
-      <div class="section-header">
-        <div>
-          <p class="section-kicker">TOOLS</p>
-          <h2 id="essentialsHeading">Weather, Currency &amp; Language Tools</h2>
-        </div>
-        <p class="section-note">Phrasebook and cached exchange rates work offline; live weather, new rates &amp; translation need internet.</p>
-      </div>
-
-      <div class="utilities-grid tools-grid">
-        <div class="panel panel-accent-sky">
-          <h3>Destination Weather</h3>
-          <div class="search-row">
-            <label class="sr-only" for="weatherLocation">Destination weather</label>
-            <input type="text" id="weatherLocation" placeholder="Enter destination (e.g. Ooty)" />
-            <button type="button" class="btn btn-primary" onclick="getWeather()">Check Weather</button>
-          </div>
-          <div id="weatherResult" class="result-box">
-            <p class="muted-copy">Search a destination to view its weather.</p>
-          </div>
-        </div>
-
-        <div class="panel panel-accent-obsidian">
-          <h3>Currency Converter</h3>
-          <div class="form-grid-3">
-            <label class="field">
-              <span>Amount</span>
-              <input type="number" id="amount" value="1" min="0" />
-            </label>
-            <label class="field">
-              <span>From</span>
-              <select id="fromCurrency">
-                <option value="INR">INR - Indian Rupee</option>
-                <option value="USD">USD - US Dollar</option>
-                <option value="EUR">EUR - Euro</option>
-                <option value="GBP">GBP - British Pound</option>
-                <option value="JPY">JPY - Japanese Yen</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>To</span>
-              <select id="toCurrency">
-                <option value="USD">USD - US Dollar</option>
-                <option value="INR">INR - Indian Rupee</option>
-                <option value="EUR">EUR - Euro</option>
-                <option value="GBP">GBP - British Pound</option>
-                <option value="JPY">JPY - Japanese Yen</option>
-              </select>
-            </label>
-          </div>
-          <button type="button" id="convertBtn" class="btn btn-primary">Convert Currency</button>
-          <div id="conversionResult" class="result-box">Your result will appear here</div>
-          <p id="rateStatus" class="status-line">Exchange rate status will appear here.</p>
-        </div>
-
-        <div class="panel panel-span-wide">
-          <h3>Travel Language Translator</h3>
-          <div class="translate-controls">
-            <label class="field">
-              <span>From</span>
-              <select id="sourceLanguage">
-                <option value="en" selected>English</option>
-                <option value="ta">Tamil</option>
-                <option value="hi">Hindi</option>
-                <option value="ml">Malayalam</option>
-                <option value="te">Telugu</option>
-                <option value="kn">Kannada</option>
-                <option value="fr">French</option>
-                <option value="es">Spanish</option>
-              </select>
-            </label>
-
-            <button type="button" class="btn-icon" id="swapLangBtn" title="Swap languages" aria-label="Swap languages" onclick="swapTranslationLanguages()">⇄</button>
-
-            <label class="field">
-              <span>To</span>
-              <select id="targetLanguage">
-                <option value="ta" selected>Tamil</option>
-                <option value="hi">Hindi</option>
-                <option value="en">English</option>
-                <option value="ml">Malayalam</option>
-                <option value="te">Telugu</option>
-                <option value="kn">Kannada</option>
-                <option value="fr">French</option>
-                <option value="es">Spanish</option>
-              </select>
-            </label>
-          </div>
-
-          <label class="field">
-            <span>Text to Translate</span>
-            <textarea id="translateInput" rows="3" placeholder="Enter a word or phrase (e.g. Where is the hotel?)"></textarea>
-          </label>
-
-          <div class="button-row">
-            <button type="button" class="btn btn-primary" onclick="translateText()">Translate</button>
-            <button type="button" class="btn btn-ghost" onclick="copyTranslationText()">Copy</button>
-            <button type="button" class="btn btn-ghost" onclick="speakTranslationText()">Speak</button>
-            <button type="button" class="btn btn-ghost" onclick="clearTranslation()">Clear</button>
-          </div>
-
-          <div id="translationResult" class="result-box" aria-live="polite">
-            <p class="muted-copy">Your translation will appear here.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h3>Offline Travel Phrasebook</h3>
-          <span class="badge">English · Tamil · Hindi (Offline)</span>
-        </div>
-        <div id="phrasebookList" class="phrase-grid"></div>
-      </div>
-      <!-- PHASE 4: Safety Hub, Extra Utilities & Offline/PWA Manager -->
       <div class="panel p4-hub-panel">
         <div class="panel-head">
           <div>
-            <p class="panel-kicker">SAFETY, UTILITIES &amp; OFFLINE</p>
-            <h3>Emergency Hub, Converters &amp; Storage Manager</h3>
+            <p class="panel-kicker">SAFETY &amp; OFFLINE STORAGE</p>
+            <h3>Emergency Hub, Clocks &amp; Storage Manager</h3>
           </div>
           <button type="button" id="p4InstallBtn" class="btn btn-primary tm-page-hidden" onclick="p4InstallApp()">Install App</button>
         </div>
@@ -994,7 +973,6 @@
           <button type="button" class="p2-pill" data-p4-tab="offline" onclick="p4SwitchSubTab('offline')">Offline &amp; PWA</button>
         </div>
 
-        <!-- Sub-Tab 1: Safety & Emergency -->
         <div data-p4-pane="safety">
           <div class="split-grid">
             <div>
@@ -1076,12 +1054,11 @@
             <ul>
               <li>Keep copies of your ID and booking confirmations saved on your phone.</li>
               <li>Save your hotel name and address in the local language in the Phrasebook or Journal.</li>
-              <li>Download regional offline maps before heading into hills or remote areas.</li>
+              <li>Cache regional maps before heading into hills or remote areas.</li>
             </ul>
           </div>
         </div>
 
-        <!-- Sub-Tab 2: World Clock, Converters & Sunrise/Sunset -->
         <div data-p4-pane="utilities" class="tm-page-hidden">
           <div class="split-grid">
             <div class="p4-util-card">
@@ -1124,7 +1101,6 @@
           <div id="p4WorldClock" class="p4-clock-grid"></div>
         </div>
 
-        <!-- Sub-Tab 3: Offline Storage, Cache & PWA Manager -->
         <div data-p4-pane="offline" class="tm-page-hidden">
           <h4>Device Storage Usage</h4>
           <div class="p2-meter"><span id="p4StorageBar" style="width:0%"></span></div>
@@ -1146,9 +1122,134 @@
             <button type="button" class="btn btn-secondary" onclick="p4ClearMapTiles()">Clear Visited Map Tiles</button>
             <button type="button" class="btn btn-ghost" onclick="p4DownloadIcons()">Download PWA Icons (192 &amp; 512)</button>
           </div>
-          <p class="muted-copy" style="margin-top:0.6rem;">
-            To enable full Android home-screen installation, click <strong>Download PWA Icons</strong> and put <code>icon-192.png</code> &amp; <code>icon-512.png</code> inside a new <code>icons/</code> folder in your project.
-          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 8: DEDICATED TRANSLATOR -->
+    <section class="section-block tm-page-hidden" id="translator" data-tm-page="translator" aria-labelledby="translatorHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">LANGUAGE</p>
+          <h2 id="translatorHeading">Translator &amp; Offline Phrasebook</h2>
+        </div>
+        <p class="section-note">Live translations are automatically cached for offline reuse alongside the built-in phrasebook.</p>
+      </div>
+
+      <div class="panel panel-accent-forest">
+        <h3>Travel Language Translator</h3>
+        <div class="translate-controls">
+          <label class="field">
+            <span>From</span>
+            <select id="sourceLanguage">
+              <option value="en" selected>English</option>
+              <option value="ta">Tamil</option>
+              <option value="hi">Hindi</option>
+              <option value="ml">Malayalam</option>
+              <option value="te">Telugu</option>
+              <option value="kn">Kannada</option>
+              <option value="fr">French</option>
+              <option value="es">Spanish</option>
+            </select>
+          </label>
+
+          <button type="button" class="btn-icon" id="swapLangBtn" title="Swap languages" aria-label="Swap languages" onclick="swapTranslationLanguages()">⇄</button>
+
+          <label class="field">
+            <span>To</span>
+            <select id="targetLanguage">
+              <option value="ta" selected>Tamil</option>
+              <option value="hi">Hindi</option>
+              <option value="en">English</option>
+              <option value="ml">Malayalam</option>
+              <option value="te">Telugu</option>
+              <option value="kn">Kannada</option>
+              <option value="fr">French</option>
+              <option value="es">Spanish</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Text to Translate</span>
+          <textarea id="translateInput" rows="3" placeholder="Enter a word or phrase (e.g. Where is the hotel?)"></textarea>
+        </label>
+
+        <div class="button-row">
+          <button type="button" class="btn btn-primary" onclick="translateText()">Translate</button>
+          <button type="button" class="btn btn-ghost" onclick="copyTranslationText()">Copy</button>
+          <button type="button" class="btn btn-ghost" onclick="speakTranslationText()">Speak</button>
+          <button type="button" class="btn btn-ghost" onclick="clearTranslation()">Clear</button>
+        </div>
+
+        <div id="translationResult" class="result-box" aria-live="polite">
+          <p class="muted-copy">Your translation will appear here.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>Offline Travel Phrasebook</h3>
+          <span class="badge">English · Tamil · Hindi (Offline)</span>
+        </div>
+        <div id="phrasebookList" class="phrase-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 9: TOOLS (STRICTLY Currency Converter & Weather ONLY) -->
+    <section class="section-block tm-page-hidden" id="tools" data-tm-page="tools" aria-labelledby="toolsHeading">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">ESSENTIAL TOOLS</p>
+          <h2 id="toolsHeading">Currency Converter &amp; Weather</h2>
+        </div>
+        <p class="section-note">Exchange rates are cached offline after first fetch; weather forecasts require internet and save the latest snapshot.</p>
+      </div>
+
+      <div class="utilities-grid tools-grid">
+        <div class="panel panel-accent-sky">
+          <h3>Destination Weather</h3>
+          <div class="search-row">
+            <label class="sr-only" for="weatherLocation">Destination weather</label>
+            <input type="text" id="weatherLocation" placeholder="Enter destination (e.g. Ooty)" />
+            <button type="button" class="btn btn-primary" onclick="getWeather()">Check Weather</button>
+          </div>
+          <div id="weatherResult" class="result-box">
+            <p class="muted-copy">Search a destination to view its current weather.</p>
+          </div>
+        </div>
+
+        <div class="panel panel-accent-obsidian">
+          <h3>Currency Converter</h3>
+          <div class="form-grid-3">
+            <label class="field">
+              <span>Amount</span>
+              <input type="number" id="amount" value="1" min="0" />
+            </label>
+            <label class="field">
+              <span>From</span>
+              <select id="fromCurrency">
+                <option value="INR">INR - Indian Rupee</option>
+                <option value="USD">USD - US Dollar</option>
+                <option value="EUR">EUR - Euro</option>
+                <option value="GBP">GBP - British Pound</option>
+                <option value="JPY">JPY - Japanese Yen</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>To</span>
+              <select id="toCurrency">
+                <option value="USD">USD - US Dollar</option>
+                <option value="INR">INR - Indian Rupee</option>
+                <option value="EUR">EUR - Euro</option>
+                <option value="GBP">GBP - British Pound</option>
+                <option value="JPY">JPY - Japanese Yen</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" id="convertBtn" class="btn btn-primary" style="margin-top:0.85rem;">Convert Currency</button>
+          <div id="conversionResult" class="result-box">Your result will appear here</div>
+          <p id="rateStatus" class="status-line">Exchange rate status will appear here.</p>
         </div>
       </div>
     </section>
@@ -1162,15 +1263,18 @@
           <strong>TravelMate – Offline Tourist Guide</strong>
           <p class="footer-tagline">Your travel companion, even offline.</p>
           <p class="footer-copy">
-            Premium offline-first travel companion for discovering destinations, planning itineraries, budgeting trips, and carrying essential guides wherever you go.
+            Offline-first travel companion for worldwide discovery, cached maps &amp; photos, GPS navigation, trip planning, expense tracking, memories, and translation.
           </p>
         </div>
         <div class="footer-links">
           <a href="#explore" data-tm-tab="explore">Explore</a>
-          <a href="#map" data-tm-tab="map">Map &amp; GPS</a>
+          <a href="#map" data-tm-tab="map">Map</a>
           <a href="#plan" data-tm-tab="plan">Plan Trip</a>
-          <a href="#budget" data-tm-tab="budget">Budget &amp; Pack</a>
-          <a href="#favourites" data-tm-tab="favourites">Favourites</a>
+          <a href="#expenses" data-tm-tab="expenses">Expenses</a>
+          <a href="#memories" data-tm-tab="memories">Memories</a>
+          <a href="#budget" data-tm-tab="budget">Budget</a>
+          <a href="#assistant" data-tm-tab="assistant">Planner</a>
+          <a href="#translator" data-tm-tab="translator">Translator</a>
           <a href="#tools" data-tm-tab="tools">Tools</a>
         </div>
         <p class="copyright">TravelMate © 2026 | Explore without limits</p>
@@ -1178,59 +1282,47 @@
     </div>
   </footer>
 
-  <!-- Floating Glass Mobile Bottom Dock -->
+  <!-- Scrollable Floating Glass Mobile Bottom Dock -->
   <nav class="bottom-dock" id="tmBottomDock" aria-label="Quick Mobile Navigation">
     <a class="dock-item is-active" href="#explore" data-tm-tab="explore" aria-current="page">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9"/>
-        <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>
-      </svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>
       <span>Explore</span>
     </a>
     <a class="dock-item" href="#map" data-tm-tab="map">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z"/>
-        <circle cx="12" cy="10" r="2.5"/>
-      </svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
       <span>Map</span>
     </a>
     <a class="dock-item" href="#plan" data-tm-tab="plan">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="5" width="18" height="16" rx="3"/>
-        <path d="M8 3v4M16 3v4M3 10h18"/>
-      </svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
       <span>Plan</span>
     </a>
+    <a class="dock-item" href="#expenses" data-tm-tab="expenses">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10.5h18"/><circle cx="16.5" cy="14.5" r="1"/></svg>
+      <span>Expenses</span>
+    </a>
+    <a class="dock-item" href="#memories" data-tm-tab="memories">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5-8 9"/></svg>
+      <span>Memories</span>
+    </a>
     <a class="dock-item" href="#budget" data-tm-tab="budget">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="6" width="18" height="13" rx="3"/>
-        <path d="M3 10.5h18"/>
-        <circle cx="16.5" cy="14.5" r="1"/>
-      </svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h6l1 2h4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7h4l1-2z"/><path d="m9 13 2 2 4-4"/></svg>
       <span>Budget</span>
     </a>
-    <a class="dock-item" href="#favourites" data-tm-tab="favourites">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 20s-7.5-4.7-9.2-9C1.4 7.4 3.6 4.5 7 4.5c2 0 3.7 1.1 5 2.8 1.3-1.7 3-2.8 5-2.8 3.4 0 5.6 2.9 4.2 6.5C19.5 15.3 12 20 12 20z"/>
-      </svg>
-      <span>Saved</span>
+    <a class="dock-item" href="#assistant" data-tm-tab="assistant">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/></svg>
+      <span>Planner</span>
+    </a>
+    <a class="dock-item" href="#translator" data-tm-tab="translator">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg>
+      <span>Translate</span>
     </a>
     <a class="dock-item" href="#tools" data-tm-tab="tools">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="4" y="4" width="6.5" height="6.5" rx="2"/>
-        <rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/>
-        <rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/>
-        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>
-      </svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>
       <span>Tools</span>
     </a>
   </nav>
 
-  <script src="./database.js"></script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js"></script>
-  <script src="./app.js"></script> 
-  <script src="./phase2.js"></script> 
+  <!-- Photo Lightbox Modal -->
   <div id="p3Lightbox" class="p3-lightbox tm-page-hidden" role="dialog" aria-modal="true" onclick="if (event.target === this) p3CloseLightbox();">
     <div class="p3-lightbox-inner">
       <button type="button" class="p3-lightbox-close" onclick="p3CloseLightbox()" aria-label="Close photo">×</button>
@@ -1238,18 +1330,16 @@
       <div id="p3LightboxMeta" class="p3-lightbox-meta"></div>
     </div>
   </div>
-  <script src="./phase3.js"></script> 
+
+  <script src="./database.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js"></script>
+  <script src="./app.js"></script>
+  <script src="./phase2.js"></script>
+  <script src="./phase3.js"></script>
   <script src="./phase4.js"></script>
   <script src="./phase5.js"></script>
   <script>
-    function toggleMobileNav() {
-      const links = document.getElementById("navLinks");
-      const btn = document.querySelector(".nav-toggle");
-      if (!links || !btn) return;
-      const open = links.classList.toggle("is-open");
-      btn.setAttribute("aria-expanded", String(open));
-    }
-
     function updateNetStatus() {
       const el = document.getElementById("netStatus");
       const bentoEl = document.getElementById("bentoNetState");
